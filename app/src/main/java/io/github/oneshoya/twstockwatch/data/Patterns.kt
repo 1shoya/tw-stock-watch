@@ -86,7 +86,11 @@ object Patterns {
             for (j in i + 1 until n - 1) if (c[j].low < c[b].low) b = j
             val lb = c[b].low
             val depth = (hi - lb) / hi
-            if (depth !in 0.12..0.40 || b - i < 7) continue
+            // O'Neil：杯深一般 12%～33%，波動大的市場可到 50%
+            if (depth !in 0.12..0.50 || b - i < 7) continue
+            // 杯子之前要有一段至少 30% 的上漲
+            val priorLow = (maxOf(0, i - 120) until i).minOfOrNull { c[it].low } ?: continue
+            if (hi < priorLow * 1.30) continue
             // 右杯緣（不含今天，今天拿來判斷突破）
             if (b + 1 > n - 2) continue
             var r = b + 1
@@ -94,20 +98,24 @@ object Patterns {
             val hr = c[r].high
             if (hr < hi * 0.92 || hr > hi * 1.10 || r - b < 7) continue
             val len = r - i
-            if (len !in 30..160) continue
+            // 杯長約 7 週到 6 個月
+            if (len !in 30..130) continue
             // 柄部
             val handleLen = n - 1 - r
-            if (handleLen !in 4..35) continue
+            // 柄部 1～4 週
+            if (handleLen !in 5..25) continue
             val hl = (r + 1 until n).minOf { c[it].low }
             val drop = (hr - hl) / hr
-            if (drop !in 0.02..0.15 || hl < lb + (hr - lb) * 0.5) continue
+            // 柄部回檔不超過 12%，也不超過杯子回升段的 1/3，且要在杯子上半部
+            if (drop !in 0.02..0.12 || hr - hl > (hr - lb) / 3 || hl < lb + (hr - lb) * 0.5) continue
             val last = c[n - 1].close
             val broke = last > hr
             if (!broke && last < hl) continue
-            val target = hr + (hi - lb)
+            // StockCharts 量幅：右杯緣到杯底的距離，從突破點往上加
+            val target = hr + (hr - lb)
             return Pattern(
                 "cup", "杯柄", if (broke) "向上突破" else "柄部整理中", if (broke) 1 else 0, hr, target,
-                "杯深 ${pct(depth)}、杯長 $len 日、柄部回檔 ${pct(drop)}；目標價為突破價加杯深",
+                "杯深 ${pct(depth)}${if (depth > 0.33) "（偏深）" else ""}、杯長 $len 日、柄部 $handleLen 日回檔 ${pct(drop)}；目標價＝突破價＋杯深",
                 listOf(Seg(i, hi, n - 1, hr, SegKind.KEY), Seg(r, target, n - 1, target, SegKind.TARGET)),
             )
         }
@@ -134,6 +142,9 @@ object Patterns {
             val (su, bu) = fit(hs, hs.map { c[it].high })
             val (sl, bl) = fit(ls, ls.map { c[it].low })
             val m = (s until n).map { c[it].close }.average()
+            val tu = hs.count { abs(c[it].high - (su * it + bu)) <= m * 0.015 }
+            val tl = ls.count { abs(c[it].low - (sl * it + bl)) <= m * 0.015 }
+            if (maxOf(tu, tl) < 3 || minOf(tu, tl) < 2) continue
             val u0 = su * s + bu; val u1 = su * (n - 1) + bu
             val l0 = sl * s + bl; val l1 = sl * (n - 1) + bl
             if (u1 <= l1 || u0 <= l0) continue
@@ -149,7 +160,8 @@ object Patterns {
                 pu < -flat && pl > flat -> "sym" to "對稱三角"
                 else -> continue
             }
-            val h = u0 - l0
+            // Bulkowski 量幅：型態內最高峰到最低谷
+            val h = hs.maxOf { c[it].high } - ls.minOf { c[it].low }
             val last = c[n - 1].close
             val (status, dir) = when {
                 last > u1 -> "向上突破" to 1
@@ -162,10 +174,18 @@ object Patterns {
                 type == "desc" -> l1 - h
                 else -> u1 + h
             }
+            // Bulkowski 統計的量幅達成率：上升三角 70%／44%、對稱三角 58%／36%（向上／向下）
+            val rate = when (type) {
+                "asc" -> if (dir < 0) 0.44 else 0.70
+                "sym" -> if (dir < 0) 0.36 else 0.58
+                else -> null
+            }
+            val conservative = rate?.let { if (target < u1) l1 - h * it else u1 + h * it }
             return Pattern(
                 type, name, status, dir, u1, target,
                 "壓力線斜率 ${String.format(Locale.US, "%+.2f", pu)}%/日、支撐線斜率 ${String.format(Locale.US, "%+.2f", pl)}%/日，" +
-                    "支撐線目前在 ${f2(l1)}；目標價為型態高度等幅推算",
+                    "碰壓力線 $tu 次、支撐線 $tl 次，支撐線目前在 ${f2(l1)}；目標價為型態高度等幅推算" +
+                    (conservative?.let { "，保守目標 ${f2(it)}" } ?: ""),
                 listOf(Seg(s, u0, n - 1, u1, SegKind.UPPER), Seg(s, l0, n - 1, l1, SegKind.LOWER), Seg(n - 10, target, n - 1, target, SegKind.TARGET)),
             )
         }
@@ -186,9 +206,10 @@ object Patterns {
                 val a = pts[ai]
                 val gap = b - a
                 if (gap < 10) continue
-                if (gap > 80) break
+                if (gap > 60) break
                 val diff = abs(p(a) - p(b)) / minOf(p(a), p(b))
-                if (diff > 0.04) continue
+                // Bulkowski：兩個底差 4% 以內、兩個頭差 3% 以內
+                if (diff > (if (bottom) 0.04 else 0.03)) continue
                 val extreme = if (bottom) minOf(p(a), p(b)) else maxOf(p(a), p(b))
                 // 兩點之間不能有更低（更高）的點
                 val between = (a..b)
@@ -196,7 +217,8 @@ object Patterns {
                 if (!bottom && between.any { c[it].high > extreme * 1.005 }) continue
                 val neck = if (bottom) between.maxOf { c[it].high } else between.minOf { c[it].low }
                 val height = abs(neck - extreme)
-                if (height / neck < 0.06) continue
+                // 中間的反彈（回檔）至少 10%
+                if (height / extreme < 0.10) continue
                 // 第二個點之後不能破底（過頂）
                 val after = (b + 1 until n)
                 if (bottom && after.any { c[it].low < extreme * 0.97 }) continue
@@ -217,7 +239,8 @@ object Patterns {
                 }
                 return Pattern(
                     if (bottom) "dbot" else "dtop", if (bottom) "W底" else "M頭", status, dir, neck, target,
-                    "兩個${if (bottom) "底" else "頭"}相距 $gap 日、差距 ${String.format(Locale.US, "%.1f", diff * 100)}%；目標價為頸線加減型態高度",
+                    "兩個${if (bottom) "底" else "頭"}相距 $gap 日、差距 ${String.format(Locale.US, "%.1f", diff * 100)}%、${if (bottom) "反彈" else "回檔"} ${pct(height / extreme)}；" +
+                        "目標價為頸線加減型態高度，保守目標 ${f2(if (bottom) neck + height * 0.72 else neck - height * 0.55)}",
                     listOf(Seg(a, neck, n - 1, neck, SegKind.KEY), Seg(a, p(a), b, p(b), SegKind.LOWER), Seg(maxOf(b, n - 15), target, n - 1, target, SegKind.TARGET)),
                 )
             }
@@ -254,18 +277,31 @@ object Patterns {
         return last in level * 0.97..level * 1.05 && last < peak * 0.99 && recentVol < avgVol(c, j, 50)
     }
 
-    /** 振幅一段比一段小、量縮、價格貼近整理區上緣 */
+    /**
+     * 波動收斂（參考 Minervini VCP）：近 100 日高點之後的回檔至少 2 段、一段比一段淺，
+     * 第一段不超過 50%、最後一段 10% 以內，最近量縮，股價離最後一段高點 6% 以內，之前有 30% 以上漲幅。
+     */
     fun contraction(c: List<Candle>): Boolean {
         val n = c.size
-        if (n < 60) return false
-        fun range(s: Int, e: Int): Pair<Double, Double> {
-            val hi = (s until e).maxOf { c[it].high }; val lo = (s until e).minOf { c[it].low }
-            return (hi - lo) / hi to hi
+        if (n < 120) return false
+        val s0 = n - 100
+        val top = (s0 until n).maxBy { c[it].high }
+        val priorLow = (maxOf(0, top - 120) until top).minOfOrNull { c[it].low } ?: return false
+        if (c[top].high < priorLow * 1.30) return false
+        val highs = swingHighs(c, 3, top).filter { it >= top } .let { if (top !in it) listOf(top) + it else it }
+        val depths = ArrayList<Double>()
+        var lastHigh = c[top].high
+        for ((k, h) in highs.withIndex()) {
+            val end = if (k + 1 < highs.size) highs[k + 1] else n
+            if (end - h < 3) continue
+            val lo = (h + 1 until end).minOf { c[it].low }
+            depths.add((c[h].high - lo) / c[h].high)
+            lastHigh = c[h].high
         }
-        val (r1, _) = range(n - 60, n - 40)
-        val (r2, _) = range(n - 40, n - 20)
-        val (r3, h3) = range(n - 20, n)
-        return r1 > r2 && r2 > r3 && r3 <= 0.12 && avgVol(c, n, 10) < avgVol(c, n, 50) * 0.9 && c[n - 1].close >= h3 * 0.95
+        if (depths.size < 2 || depths.size > 6) return false
+        if (depths.first() > 0.50 || depths.last() > 0.10) return false
+        if ((1 until depths.size).any { depths[it] >= depths[it - 1] }) return false
+        return avgVol(c, n, 10) < avgVol(c, n, 50) * 0.9 && c[n - 1].close >= lastHigh * 0.94
     }
 
     // ---------- 趨勢樣板 ----------

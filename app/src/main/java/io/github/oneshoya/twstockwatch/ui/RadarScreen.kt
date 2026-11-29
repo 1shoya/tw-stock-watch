@@ -125,7 +125,7 @@ fun RadarCard(
                     style = MaterialTheme.typography.bodySmall)
             }
         }
-        Text("型態由程式規則辨識，屬簡化判斷，請對照圖上的輔助線自行確認。", style = MaterialTheme.typography.bodySmall,
+        Text("規則參考 O'Neil 杯柄、Bulkowski 型態統計、Minervini 趨勢樣板與 VCP；保守目標用 Bulkowski 統計的達成比例。型態由程式辨識，屬簡化判斷，請對照圖上的輔助線自行確認。", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
