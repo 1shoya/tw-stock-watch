@@ -16,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -37,14 +36,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.oneshoya.twstockwatch.data.Candle
+import io.github.oneshoya.twstockwatch.data.Chips
+import io.github.oneshoya.twstockwatch.data.Fundamentals
+import io.github.oneshoya.twstockwatch.data.Holding
+import io.github.oneshoya.twstockwatch.data.News
+import io.github.oneshoya.twstockwatch.data.Portfolio
 import io.github.oneshoya.twstockwatch.data.Quote
 import io.github.oneshoya.twstockwatch.data.StockInfo
 import io.github.oneshoya.twstockwatch.data.StockRepository
+import io.github.oneshoya.twstockwatch.data.StockSnapshot
+import io.github.oneshoya.twstockwatch.data.isEtf
 import io.github.oneshoya.twstockwatch.data.isMarketOpen
-import io.github.oneshoya.twstockwatch.data.sma
+import io.github.oneshoya.twstockwatch.data.score
+import io.github.oneshoya.twstockwatch.data.temperature
 import kotlinx.coroutines.delay
 
 private val RANGES = listOf("3 個月" to 92L, "6 個月" to 183L, "1 年" to 366L)
@@ -54,16 +62,26 @@ fun DetailScreen(
     repo: StockRepository,
     stock: StockInfo,
     inWatchlist: Boolean,
+    simple: Boolean,
+    onSimpleChange: (Boolean) -> Unit,
     onToggleWatch: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val ctx = LocalContext.current
     var quote by remember { mutableStateOf<Quote?>(null) }
     var rangeIdx by remember { mutableIntStateOf(1) }
-    var candles by remember { mutableStateOf<List<Candle>>(emptyList()) }
+    var allCandles by remember { mutableStateOf<List<Candle>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<Int?>(null) }
     var retry by remember { mutableIntStateOf(0) }
+    var sub by remember { mutableStateOf(SubIndicator.KD) }
+    var chips by remember { mutableStateOf<Chips?>(null) }
+    var chipsError by remember { mutableStateOf<String?>(null) }
+    var fund by remember { mutableStateOf<Fundamentals?>(null) }
+    var fundError by remember { mutableStateOf<String?>(null) }
+    var holding by remember { mutableStateOf<Holding?>(Portfolio.holding(ctx, stock.code)) }
+    val news = remember(stock.code) { News.forStock(ctx, stock.code, 7) }
 
     LaunchedEffect(stock) {
         while (true) {
@@ -72,21 +90,32 @@ fun DetailScreen(
             delay(15_000)
         }
     }
-
-    LaunchedEffect(stock, rangeIdx, retry) {
+    LaunchedEffect(stock, retry) {
         loading = true
         error = null
-        selected = null
         try {
-            // 多抓 90 天讓 MA60 從畫面第一根就有值
-            val all = repo.candles(stock, RANGES[rangeIdx].second + 90)
-            val cutoff = all.lastOrNull()?.date?.minusDays(RANGES[rangeIdx].second)
-            candles = if (cutoff == null) all else all.filter { !it.date.isBefore(cutoff) }
+            allCandles = repo.candles(stock, 366 + 90)
         } catch (e: Exception) {
             error = "K 線載入失敗：" + (e.message ?: e.javaClass.simpleName)
         }
         loading = false
     }
+    LaunchedEffect(stock) {
+        try { chips = repo.chips(stock.code) } catch (e: Exception) { chipsError = e.message ?: "籌碼載入失敗" }
+    }
+    LaunchedEffect(stock, quote != null) {
+        if (isEtf(stock.code) || fund != null) return@LaunchedEffect
+        try { fund = repo.fundamentals(stock.code, quote?.last) } catch (e: Exception) { fundError = e.message ?: "財報載入失敗" }
+    }
+
+    val candles = remember(allCandles, rangeIdx) {
+        val cutoff = allCandles.lastOrNull()?.date?.minusDays(RANGES[rangeIdx].second)
+        if (cutoff == null) allCandles else allCandles.filter { !it.date.isBefore(cutoff) }
+    }
+    val newsBias = remember(news) { News.bias(news) }
+    val sc = remember(allCandles, chips, newsBias) { if (allCandles.isEmpty()) null else score(allCandles, chips, newsBias) }
+    val temp = remember(allCandles, chips, newsBias) { temperature(allCandles, chips, if (news.isEmpty()) null else newsBias) }
+    val snapshot = StockSnapshot(stock, quote, allCandles, sc, chips, fund, temp, holding, news.map { News.line(it) })
 
     Scaffold(
         topBar = {
@@ -109,48 +138,61 @@ fun DetailScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             QuoteHeader(stock, quote)
+            temp?.let { TemperatureCard(it, simple) }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RANGES.forEachIndexed { i, r ->
-                    FilterChip(selected = i == rangeIdx, onClick = { rangeIdx = i }, label = { Text(r.first) })
+                    FilterChip(selected = i == rangeIdx, onClick = { rangeIdx = i; selected = null }, label = { Text(r.first) })
                 }
             }
-
             val labelColor = MaterialTheme.colorScheme.onSurface
-            Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(300.dp), contentAlignment = Alignment.Center) {
                 when {
                     loading -> CircularProgressIndicator()
                     error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(error ?: "", color = MaterialTheme.colorScheme.error)
                         TextButton(onClick = { retry++ }) { Text("重試") }
                     }
-                    else -> CandleChart(
-                        candles = candles,
-                        selected = selected,
-                        onSelect = { selected = it },
-                        labelColor = labelColor,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    else -> CandleChart(candles, selected, { selected = it }, labelColor, Modifier.fillMaxSize())
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Legend("MA5", Ma5Color); Legend("MA20", Ma20Color); Legend("MA60", Ma60Color)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Legend("MA5", Ma5Color); Legend("MA10", Ma10Color); Legend("MA20", Ma20Color); Legend("MA60", Ma60Color)
             }
-
-            if (candles.isNotEmpty()) {
-                val c = candles[selected ?: candles.lastIndex]
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(c.date.toString(), fontWeight = FontWeight.SemiBold)
-                        Text("開 ${fmtPrice(c.open)}　高 ${fmtPrice(c.high)}　低 ${fmtPrice(c.low)}　收 ${fmtPrice(c.close)}")
-                        Text("成交量 ${fmtLots(c.volumeLots)}")
+            if (!simple && candles.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SubIndicator.entries.forEach { t ->
+                        FilterChip(selected = t == sub, onClick = { sub = t }, label = { Text(t.label) })
                     }
                 }
-                Summary(candles)
+                SubChart(candles, sub, selected, labelColor.copy(alpha = 0.3f), Modifier.fillMaxWidth().height(110.dp))
+            }
+            if (candles.isNotEmpty()) {
+                val c = candles[(selected ?: candles.lastIndex).coerceIn(0, candles.lastIndex)]
+                Text(
+                    "${c.date}　開 ${fmtPrice(c.open)} 高 ${fmtPrice(c.high)} 低 ${fmtPrice(c.low)} 收 ${fmtPrice(c.close)}　量 ${fmtLots(c.volumeLots)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("顯示：", style = MaterialTheme.typography.labelLarge)
+                FilterChip(selected = simple, onClick = { onSimpleChange(true) }, label = { Text("簡易") })
+                FilterChip(selected = !simple, onClick = { onSimpleChange(false) }, label = { Text("完整") })
+            }
+
+            sc?.let { ScoreCard(it, simple) }
+            HoldingCard(stock, quote?.last ?: allCandles.lastOrNull()?.close, holding) { holding = it }
+            EvaluationCard(snapshot)
+            if (news.isNotEmpty()) StockNewsCard(news.take(if (simple) 3 else 8))
+            if (!simple) {
+                PriceAlertCard(stock.code, snapshot)
+                ChipsCard(chips, chipsError)
+                if (isEtf(stock.code)) EtfCard() else FundamentalsCard(fund, fundError)
+                AskAiCard(snapshot)
             }
 
             Text(
-                "資料來源：證交所／櫃買中心公開資訊、FinMind。報價可能有延遲，僅供參考，不構成投資建議。",
+                "資料來源：證交所／櫃買中心公開資訊、FinMind 開放資料。技術指標與 AI 判斷都可能出錯，僅供參考，不構成投資建議。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -178,33 +220,4 @@ private fun QuoteHeader(stock: StockInfo, q: Quote?) {
 @Composable
 private fun Legend(name: String, color: Color) {
     Text(name, color = color, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-}
-
-@Composable
-private fun Summary(candles: List<Candle>) {
-    val closes = candles.map { it.close }
-    val last = closes.last()
-    val ma20 = sma(closes, 20).last()
-    val ma60 = sma(closes, 60).last()
-    val hi = candles.maxOf { it.high }
-    val lo = candles.minOf { it.low }
-    val avgVol20 = candles.takeLast(20).map { it.volumeLots }.average()
-    val lastVol = candles.last().volumeLots
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("區間摘要", fontWeight = FontWeight.SemiBold)
-            Text("區間最高 ${fmtPrice(hi)}，最低 ${fmtPrice(lo)}，目前距高點 ${fmtPct((last - hi) / hi * 100)}")
-            Text("收盤 ${fmtPrice(last)}，MA20 ${fmtPrice(ma20)}，MA60 ${fmtPrice(ma60)}")
-            val trend = when {
-                ma20 == null || ma60 == null -> "資料不足以判斷均線排列"
-                last > ma20 && ma20 > ma60 -> "收盤在 MA20 之上，且 MA20 高於 MA60（多頭排列）"
-                last < ma20 && ma20 < ma60 -> "收盤在 MA20 之下，且 MA20 低於 MA60（空頭排列）"
-                else -> "均線糾結，方向不明"
-            }
-            Text(trend)
-            if (avgVol20 > 0) {
-                Text("最新成交量是近 20 日均量的 ${String.format(java.util.Locale.US, "%.1f", lastVol / avgVol20)} 倍")
-            }
-        }
-    }
 }

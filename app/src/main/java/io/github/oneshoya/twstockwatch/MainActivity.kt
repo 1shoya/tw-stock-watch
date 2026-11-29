@@ -5,6 +5,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,13 +20,19 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import io.github.oneshoya.twstockwatch.data.Market
+import io.github.oneshoya.twstockwatch.data.Prefs
 import io.github.oneshoya.twstockwatch.data.StockInfo
 import io.github.oneshoya.twstockwatch.data.StockRepository
 import io.github.oneshoya.twstockwatch.data.Watchlist
 import io.github.oneshoya.twstockwatch.ui.AppTheme
+import io.github.oneshoya.twstockwatch.ui.BriefScreen
 import io.github.oneshoya.twstockwatch.ui.DetailScreen
+import io.github.oneshoya.twstockwatch.ui.HoldingsScreen
+import io.github.oneshoya.twstockwatch.ui.NewsScreen
+import io.github.oneshoya.twstockwatch.ui.PickerScreen
 import io.github.oneshoya.twstockwatch.ui.SearchScreen
 import io.github.oneshoya.twstockwatch.ui.SettingsScreen
 import io.github.oneshoya.twstockwatch.ui.WatchlistScreen
@@ -34,21 +48,26 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-sealed interface Screen {
-    data object Watch : Screen
-    data object Search : Screen
-    data object Settings : Screen
-    data class Detail(val stock: StockInfo) : Screen
+enum class Tab(val label: String, val emoji: String) {
+    NEWS("情報", "📰"), WATCH("自選股", "⭐"), HOLD("持股", "💼"), PICK("AI 選股", "🤖"), SETTINGS("設定", "⚙️"),
+}
+
+sealed interface Overlay {
+    data object Search : Overlay
+    data object Brief : Overlay
+    data class Detail(val stock: StockInfo) : Overlay
 }
 
 @Composable
 fun App(repo: StockRepository) {
     val ctx = LocalContext.current
-    var screen by remember { mutableStateOf<Screen>(Screen.Watch) }
+    var tab by remember { mutableStateOf(Tab.WATCH) }
+    var overlay by remember { mutableStateOf<Overlay?>(null) }
     var stocks by remember { mutableStateOf<List<StockInfo>>(emptyList()) }
     var listError by remember { mutableStateOf<String?>(null) }
     var listReload by remember { mutableIntStateOf(0) }
     var codes by remember { mutableStateOf(Watchlist.load(ctx)) }
+    var simple by remember { mutableStateOf(Prefs.simpleMode(ctx)) }
 
     LaunchedEffect(listReload) {
         listError = null
@@ -60,43 +79,50 @@ fun App(repo: StockRepository) {
     }
 
     val byCode = remember(stocks) { stocks.associateBy { it.code } }
-    val watch = remember(codes, byCode) {
-        codes.map { byCode[it] ?: StockInfo(it, it, Market.TSE) }
+    val watch = remember(codes, byCode) { codes.map { byCode[it] ?: StockInfo(it, it, Market.TSE) } }
+    fun resolve(code: String) = byCode[code] ?: StockInfo(code, code, Market.TSE)
+    fun setCodes(new: List<String>) { codes = new.distinct(); Watchlist.save(ctx, codes) }
+    fun setSimple(v: Boolean) { simple = v; Prefs.setBool(ctx, "simple_mode", v); if (v && tab == Tab.PICK) tab = Tab.WATCH }
+    val openStock: (StockInfo) -> Unit = { overlay = Overlay.Detail(it) }
+
+    BackHandler(enabled = overlay != null || tab != Tab.WATCH) {
+        if (overlay != null) overlay = null else tab = Tab.WATCH
     }
 
-    fun setCodes(new: List<String>) {
-        codes = new
-        Watchlist.save(ctx, new)
-    }
-
-    BackHandler(enabled = screen != Screen.Watch) { screen = Screen.Watch }
-
-    when (val s = screen) {
-        Screen.Watch -> WatchlistScreen(
-            repo = repo,
-            watch = watch,
-            onOpen = { screen = Screen.Detail(it) },
-            onSearch = { screen = Screen.Search },
-            onSettings = { screen = Screen.Settings },
+    when (val o = overlay) {
+        Overlay.Search -> SearchScreen(
+            stocks = stocks, error = listError, watchCodes = codes.toSet(),
+            onRetry = { listReload++ }, onAdd = { setCodes(codes + it.code) }, onOpen = openStock,
+            onBack = { overlay = null },
         )
-        Screen.Search -> SearchScreen(
-            stocks = stocks,
-            error = listError,
-            watchCodes = codes.toSet(),
-            onRetry = { listReload++ },
-            onAdd = { setCodes(codes + it.code) },
-            onOpen = { screen = Screen.Detail(it) },
-            onBack = { screen = Screen.Watch },
+        Overlay.Brief -> BriefScreen(repo, watch) { overlay = null }
+        is Overlay.Detail -> DetailScreen(
+            repo = repo, stock = byCode[o.stock.code] ?: o.stock, inWatchlist = o.stock.code in codes,
+            simple = simple, onSimpleChange = { setSimple(it) },
+            onToggleWatch = { if (o.stock.code in codes) setCodes(codes - o.stock.code) else setCodes(codes + o.stock.code) },
+            onBack = { overlay = null },
         )
-        Screen.Settings -> SettingsScreen(onBack = { screen = Screen.Watch })
-        is Screen.Detail -> DetailScreen(
-            repo = repo,
-            stock = byCode[s.stock.code] ?: s.stock,
-            inWatchlist = s.stock.code in codes,
-            onToggleWatch = {
-                if (s.stock.code in codes) setCodes(codes - s.stock.code) else setCodes(codes + s.stock.code)
+        null -> Scaffold(
+            bottomBar = {
+                NavigationBar {
+                    Tab.entries.filter { !(simple && it == Tab.PICK) }.forEach { t ->
+                        NavigationBarItem(
+                            selected = tab == t, onClick = { tab = t },
+                            icon = { Text(t.emoji) }, label = { Text(t.label) },
+                        )
+                    }
+                }
             },
-            onBack = { screen = Screen.Watch },
-        )
+        ) { padding ->
+            Box(Modifier.padding(bottom = padding.calculateBottomPadding()).fillMaxSize()) {
+                when (tab) {
+                    Tab.NEWS -> NewsScreen(repo, watch, onOpenStock = { openStock(resolve(it)) }, onOpenBrief = { overlay = Overlay.Brief })
+                    Tab.WATCH -> WatchlistScreen(repo, watch, onOpen = openStock, onSearch = { overlay = Overlay.Search }, onSettings = { tab = Tab.SETTINGS })
+                    Tab.HOLD -> HoldingsScreen(repo, stocks, simple, onOpen = openStock)
+                    Tab.PICK -> PickerScreen(repo, stocks, onOpen = openStock, onAddWatch = { setCodes(codes + it.code) })
+                    Tab.SETTINGS -> SettingsScreen(simple, { setSimple(it) })
+                }
+            }
+        }
     }
 }

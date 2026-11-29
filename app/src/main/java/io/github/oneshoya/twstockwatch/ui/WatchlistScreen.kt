@@ -39,6 +39,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.oneshoya.twstockwatch.data.Quote
+import io.github.oneshoya.twstockwatch.data.Score
+import io.github.oneshoya.twstockwatch.data.score
 import io.github.oneshoya.twstockwatch.data.StockInfo
 import io.github.oneshoya.twstockwatch.data.StockRepository
 import io.github.oneshoya.twstockwatch.data.TAIPEI
@@ -60,6 +62,15 @@ fun WatchlistScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var updated by remember { mutableStateOf<String?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var scores by remember { mutableStateOf<Map<String, Score>>(emptyMap()) }
+
+    LaunchedEffect(watch) {
+        for (s in watch) {
+            if (scores.containsKey(s.code)) continue
+            val c = runCatching { repo.candles(s, 200) }.getOrNull() ?: continue
+            scores = scores + (s.code to score(c, null))
+        }
+    }
 
     LaunchedEffect(watch, refreshKey) {
         if (watch.isEmpty()) return@LaunchedEffect
@@ -114,7 +125,7 @@ fun WatchlistScreen(
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(watch, key = { it.code }) { s ->
-                        QuoteRow(s, quotes[s.code], onClick = { onOpen(s) })
+                        QuoteRow(s, quotes[s.code], scores[s.code], onClick = { onOpen(s) })
                         HorizontalDivider()
                     }
                 }
@@ -124,7 +135,7 @@ fun WatchlistScreen(
 }
 
 @Composable
-private fun QuoteRow(stock: StockInfo, q: Quote?, onClick: () -> Unit) {
+private fun QuoteRow(stock: StockInfo, q: Quote?, sc: Score?, onClick: () -> Unit) {
     val color = changeColor(q?.change)
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -138,6 +149,13 @@ private fun QuoteRow(stock: StockInfo, q: Quote?, onClick: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (sc != null && sc.verdict != "資料不足") {
+                Text(
+                    "${sc.verdict} · 支撐 ${fmtPrice(sc.support)} / 壓力 ${fmtPrice(sc.resistance)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = when (sc.verdict) { "偏多" -> UpColor; "偏空" -> DownColor; else -> FlatColor },
+                )
+            }
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(

@@ -18,11 +18,12 @@ import io.github.oneshoya.twstockwatch.data.Candle
 import io.github.oneshoya.twstockwatch.data.sma
 
 val Ma5Color = Color(0xFFFFA000)
+val Ma10Color = Color(0xFF00ACC1)
 val Ma20Color = Color(0xFF1E88E5)
 val Ma60Color = Color(0xFF8E24AA)
 
 /**
- * 自己畫的日 K 線：上方 75% 是 K 棒與 MA5/20/60，下方是成交量。
+ * 自己畫的日 K 線：上方 75% 是 K 棒與 MA5/10/20/60，下方是成交量。
  * 點一下或拖曳可以查看某一天的數字。
  */
 @Composable
@@ -35,6 +36,7 @@ fun CandleChart(
 ) {
     val closes = remember(candles) { candles.map { it.close } }
     val ma5 = remember(closes) { sma(closes, 5) }
+    val ma10 = remember(closes) { sma(closes, 10) }
     val ma20 = remember(closes) { sma(closes, 20) }
     val ma60 = remember(closes) { sma(closes, 60) }
     val n = candles.size
@@ -60,7 +62,7 @@ fun CandleChart(
 
         var hi = candles.maxOf { it.high }
         var lo = candles.minOf { it.low }
-        listOf(ma5, ma20, ma60).forEach { s -> s.forEach { v -> if (v != null) { hi = maxOf(hi, v); lo = minOf(lo, v) } } }
+        listOf(ma5, ma10, ma20, ma60).forEach { s -> s.forEach { v -> if (v != null) { hi = maxOf(hi, v); lo = minOf(lo, v) } } }
         val pad = (hi - lo) * 0.05
         hi += pad; lo -= pad
         val range = (hi - lo).takeIf { it > 0 } ?: 1.0
@@ -99,6 +101,7 @@ fun CandleChart(
             if (started) drawPath(path, color, style = Stroke(width = 2f))
         }
         drawMa(ma5, Ma5Color)
+        drawMa(ma10, Ma10Color)
         drawMa(ma20, Ma20Color)
         drawMa(ma60, Ma60Color)
 

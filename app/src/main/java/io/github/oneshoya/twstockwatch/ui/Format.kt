@@ -17,3 +17,12 @@ fun fmtPct(v: Double?): String = when {
 }
 
 fun fmtLots(v: Long?): String = if (v == null) "—" else String.format(Locale.US, "%,d 張", v)
+
+fun fmtMoney(v: Double?): String = when {
+    v == null -> "—"
+    kotlin.math.abs(v) >= 1e8 -> String.format(Locale.US, "%.2f 億", v / 1e8)
+    kotlin.math.abs(v) >= 1e4 -> String.format(Locale.US, "%.1f 萬", v / 1e4)
+    else -> String.format(Locale.US, "%.0f", v)
+}
+
+fun fmtSigned(v: Long?): String = if (v == null) "—" else String.format(Locale.US, "%+,d", v)

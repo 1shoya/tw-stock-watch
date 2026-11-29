@@ -22,6 +22,8 @@ object SecureStore {
     private const val IV_BYTES = 12
 
     const val FINMIND_TOKEN = "finmind_token"
+    const val GEMINI_KEY = "gemini_key"
+    const val CLAUDE_KEY = "claude_key"
 
     private fun secretKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

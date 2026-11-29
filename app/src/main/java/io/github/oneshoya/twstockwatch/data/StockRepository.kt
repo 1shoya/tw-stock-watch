@@ -159,14 +159,10 @@ class StockRepository(private val ctx: Context) {
         }
     }
 
+    val finMind = FinMind(ctx)
+
     private suspend fun finMindCandles(code: String, start: LocalDate): List<Candle> {
-        val token = SecureStore.get(ctx, SecureStore.FINMIND_TOKEN)
-        val headers = if (token != null) mapOf("Authorization" to "Bearer $token") else emptyMap()
-        val url = "https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=" +
-            URLEncoder.encode(code, "UTF-8") + "&start_date=" + start
-        val o = JSONObject(Http.get(url, headers))
-        if (o.optInt("status", 200) != 200) throw IllegalStateException(o.optString("msg", "FinMind 錯誤"))
-        val arr = o.optJSONArray("data") ?: JSONArray()
+        val arr = finMind.data("TaiwanStockPrice", code, start)
         val out = ArrayList<Candle>(arr.length())
         for (i in 0 until arr.length()) {
             val d = arr.getJSONObject(i)
@@ -185,6 +181,112 @@ class StockRepository(private val ctx: Context) {
         }
         if (out.isEmpty()) throw IllegalStateException("FinMind 沒有資料")
         return out.sortedBy { it.date }
+    }
+
+    // ---------- 籌碼 ----------
+
+    suspend fun chips(code: String): Chips = coroutineScope {
+        val start = LocalDate.now(TAIPEI).minusDays(45)
+        val instA = async { runCatching { finMind.data("TaiwanStockInstitutionalInvestorsBuySell", code, start) } }
+        val marA = async { runCatching { finMind.data("TaiwanStockMarginPurchaseShortSale", code, start) } }
+        val shA = async { runCatching { finMind.data("TaiwanStockShareholding", code, start) } }
+        val instR = instA.await(); val marR = marA.await(); val shR = shA.await()
+        if (instR.isFailure && marR.isFailure) throw instR.exceptionOrNull()!!
+
+        val byDate = java.util.TreeMap<LocalDate, LongArray>()
+        instR.getOrNull()?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val date = LocalDate.parse(o.getString("date"))
+                val net = (o.optLong("buy") - o.optLong("sell")) / 1000
+                val slot = byDate.getOrPut(date) { LongArray(3) }
+                when (o.optString("name")) {
+                    "Foreign_Investor", "Foreign_Dealer_Self" -> slot[0] += net
+                    "Investment_Trust" -> slot[1] += net
+                    "Dealer_self", "Dealer_Hedging", "Dealer" -> slot[2] += net
+                }
+            }
+        }
+        val inst = byDate.map { (d, v) -> InstDay(d, v[0], v[1], v[2]) }
+        val margin = marR.getOrNull()?.let { arr ->
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                MarginDay(LocalDate.parse(o.getString("date")), o.optLong("MarginPurchaseTodayBalance"), o.optLong("ShortSaleTodayBalance"))
+            }.sortedBy { it.date }
+        } ?: emptyList()
+        val ratio = shR.getOrNull()?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.getJSONObject(i)
+                val r = o.optDouble("ForeignInvestmentSharesRatio", Double.NaN)
+                if (r.isNaN()) null else LocalDate.parse(o.getString("date")) to r
+            }.sortedBy { it.first }
+        } ?: emptyList()
+        Chips(inst, margin, ratio)
+    }
+
+    // ---------- 財報 ----------
+
+    suspend fun fundamentals(code: String, price: Double?): Fundamentals = coroutineScope {
+        val now = LocalDate.now(TAIPEI)
+        val perA = async { runCatching { finMind.data("TaiwanStockPER", code, now.minusDays(14)) } }
+        val fsA = async { runCatching { finMind.data("TaiwanStockFinancialStatements", code, now.minusYears(3)) } }
+        val revA = async { runCatching { finMind.data("TaiwanStockMonthRevenue", code, now.minusMonths(26)) } }
+        val perR = perA.await(); val fsR = fsA.await(); val revR = revA.await()
+        if (perR.isFailure && fsR.isFailure && revR.isFailure) throw perR.exceptionOrNull()!!
+
+        val valuation = perR.getOrNull()?.let { arr ->
+            if (arr.length() == 0) null else {
+                val o = arr.getJSONObject(arr.length() - 1)
+                Valuation(
+                    LocalDate.parse(o.getString("date")),
+                    o.optDouble("PER").takeIf { !it.isNaN() && it > 0 },
+                    o.optDouble("PBR").takeIf { !it.isNaN() && it > 0 },
+                    o.optDouble("dividend_yield").takeIf { !it.isNaN() },
+                )
+            }
+        }
+        val quarters = fsR.getOrNull()?.let { arr ->
+            val m = java.util.TreeMap<LocalDate, HashMap<String, Double>>()
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val v = o.optDouble("value", Double.NaN)
+                if (v.isNaN()) continue
+                m.getOrPut(LocalDate.parse(o.getString("date"))) { HashMap() }[o.optString("type")] = v
+            }
+            m.map { (d, t) ->
+                QuarterRow(d, t["Revenue"], t["GrossProfit"], t["OperatingIncome"], t["IncomeAfterTaxes"] ?: t["NetIncome"], t["EPS"])
+            }.takeLast(8)
+        } ?: emptyList()
+        val months = revR.getOrNull()?.let { arr ->
+            val all = (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                Triple(o.optInt("revenue_year"), o.optInt("revenue_month"), o.optDouble("revenue", 0.0))
+            }.filter { it.first > 0 && it.third > 0 }.sortedBy { it.first * 100 + it.second }
+            val map = all.associate { (it.first * 100 + it.second) to it.third }
+            all.map { (y, mo, r) ->
+                val prev = map[(y - 1) * 100 + mo]
+                MonthRev(y, mo, r, if (prev != null && prev > 0) (r - prev) / prev * 100 else null)
+            }.takeLast(12)
+        } ?: emptyList()
+        Fundamentals(valuation, quarters, months, estimate(quarters, months, price))
+    }
+
+    /** 月收盤價（用每月最後一個交易日），給定期定額試算用 */
+    suspend fun monthlyCloses(code: String, years: Int): List<Pair<LocalDate, Double>> {
+        val arr = runCatching {
+            finMind.data("TaiwanStockMonthPrice", code, LocalDate.now(TAIPEI).minusYears(years.toLong()))
+        }.getOrNull() ?: JSONArray()
+        val out = (0 until arr.length()).mapNotNull { i ->
+            val o = arr.getJSONObject(i)
+            val c = o.optDouble("close", 0.0)
+            if (c > 0) LocalDate.parse(o.getString("date")) to c else null
+        }.sortedBy { it.first }
+        if (out.isNotEmpty()) return out
+        // 備援：用日線取每月最後一天
+        return finMindCandles(code, LocalDate.now(TAIPEI).minusYears(years.toLong()))
+            .groupBy { it.date.year * 100 + it.date.monthValue }
+            .map { (_, v) -> v.last().date to v.last().close }
+            .sortedBy { it.first }
     }
 
     /** 證交所個股日成交資訊：一次一個月，請求之間間隔 2 秒以符合流量限制 */
