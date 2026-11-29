@@ -22,7 +22,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import io.github.oneshoya.twstockwatch.data.Background
 import io.github.oneshoya.twstockwatch.data.Market
+import io.github.oneshoya.twstockwatch.data.Notifier
 import io.github.oneshoya.twstockwatch.data.Prefs
 import io.github.oneshoya.twstockwatch.data.StockInfo
 import io.github.oneshoya.twstockwatch.data.StockRepository
@@ -42,6 +44,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val repo = StockRepository(applicationContext)
+        Notifier.ensureChannels(this)
+        Background.schedule(applicationContext)
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
         setContent {
             AppTheme { App(repo) }
         }
@@ -120,7 +129,7 @@ fun App(repo: StockRepository) {
                     Tab.WATCH -> WatchlistScreen(repo, watch, onOpen = openStock, onSearch = { overlay = Overlay.Search }, onSettings = { tab = Tab.SETTINGS })
                     Tab.HOLD -> HoldingsScreen(repo, stocks, simple, onOpen = openStock)
                     Tab.PICK -> PickerScreen(repo, stocks, onOpen = openStock, onAddWatch = { setCodes(codes + it.code) })
-                    Tab.SETTINGS -> SettingsScreen(simple, { setSimple(it) })
+                    Tab.SETTINGS -> SettingsScreen(simple, { setSimple(it) }) { io.github.oneshoya.twstockwatch.ui.BackgroundSettings(simple) }
                 }
             }
         }
