@@ -150,12 +150,12 @@ class StockRepository(private val ctx: Context) {
 
     // ---------- 日 K 線 ----------
 
-    suspend fun candles(stock: StockInfo, days: Long): List<Candle> {
+    suspend fun candles(stock: StockInfo, days: Long, fallback: Boolean = true): List<Candle> {
         val start = LocalDate.now(TAIPEI).minusDays(days)
         return try {
             finMindCandles(stock.code, start)
         } catch (e: Exception) {
-            if (stock.market == Market.TSE) twseCandles(stock.code, start) else throw e
+            if (fallback && stock.market == Market.TSE) twseCandles(stock.code, start) else throw e
         }
     }
 

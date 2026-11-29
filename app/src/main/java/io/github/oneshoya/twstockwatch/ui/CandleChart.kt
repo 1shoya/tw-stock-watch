@@ -14,13 +14,28 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.PathEffect
 import io.github.oneshoya.twstockwatch.data.Candle
+import io.github.oneshoya.twstockwatch.data.Seg
+import io.github.oneshoya.twstockwatch.data.SegKind
 import io.github.oneshoya.twstockwatch.data.sma
 
 val Ma5Color = Color(0xFFFFA000)
 val Ma10Color = Color(0xFF00ACC1)
 val Ma20Color = Color(0xFF1E88E5)
 val Ma60Color = Color(0xFF8E24AA)
+val KeyLineColor = Color(0xFFEF6C00)
+val TargetLineColor = Color(0xFF2E7D32)
+val TrendLineColor = Color(0xFF546E7A)
+
+/** 把整段 K 線座標的輔助線換成目前畫面範圍，左邊超出的部分用直線內插切掉 */
+private fun clip(s: Seg, offset: Int, n: Int): Seg? {
+    val a = s.i0 - offset; val b = s.i1 - offset
+    if (b < 0 || a > n - 1) return null
+    if (a >= 0 || b == a) return s.copy(i0 = a, i1 = b)
+    val p = s.p0 + (s.p1 - s.p0) * (0 - a).toDouble() / (b - a)
+    return Seg(0, p, b, s.p1, s.kind)
+}
 
 /**
  * 自己畫的日 K 線：上方 75% 是 K 棒與 MA5/10/20/60，下方是成交量。
@@ -33,6 +48,8 @@ fun CandleChart(
     onSelect: (Int?) -> Unit,
     labelColor: Color,
     modifier: Modifier = Modifier,
+    overlays: List<Seg> = emptyList(),
+    offset: Int = 0,
 ) {
     val closes = remember(candles) { candles.map { it.close } }
     val ma5 = remember(closes) { sma(closes, 5) }
@@ -63,6 +80,8 @@ fun CandleChart(
         var hi = candles.maxOf { it.high }
         var lo = candles.minOf { it.low }
         listOf(ma5, ma10, ma20, ma60).forEach { s -> s.forEach { v -> if (v != null) { hi = maxOf(hi, v); lo = minOf(lo, v) } } }
+        val segs = overlays.mapNotNull { clip(it, offset, n) }
+        segs.forEach { s -> hi = maxOf(hi, s.p0, s.p1); lo = minOf(lo, s.p0, s.p1) }
         val pad = (hi - lo) * 0.05
         hi += pad; lo -= pad
         val range = (hi - lo).takeIf { it > 0 } ?: 1.0
@@ -104,6 +123,19 @@ fun CandleChart(
         drawMa(ma10, Ma10Color)
         drawMa(ma20, Ma20Color)
         drawMa(ma60, Ma60Color)
+
+        val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
+        segs.forEach { sg ->
+            val color = when (sg.kind) {
+                SegKind.KEY -> KeyLineColor
+                SegKind.TARGET -> TargetLineColor
+                else -> TrendLineColor
+            }
+            drawLine(
+                color, Offset(step * sg.i0 + step / 2, y(sg.p0)), Offset(step * sg.i1 + step / 2, y(sg.p1)),
+                strokeWidth = 2.5f, pathEffect = if (sg.kind == SegKind.TARGET) dash else null,
+            )
+        }
 
         // 價格刻度
         val paint = android.graphics.Paint().apply {

@@ -44,6 +44,8 @@ import io.github.oneshoya.twstockwatch.data.Chips
 import io.github.oneshoya.twstockwatch.data.Fundamentals
 import io.github.oneshoya.twstockwatch.data.Holding
 import io.github.oneshoya.twstockwatch.data.News
+import io.github.oneshoya.twstockwatch.data.Patterns
+import io.github.oneshoya.twstockwatch.data.Radar
 import io.github.oneshoya.twstockwatch.data.Portfolio
 import io.github.oneshoya.twstockwatch.data.Quote
 import io.github.oneshoya.twstockwatch.data.StockInfo
@@ -54,6 +56,8 @@ import io.github.oneshoya.twstockwatch.data.isMarketOpen
 import io.github.oneshoya.twstockwatch.data.score
 import io.github.oneshoya.twstockwatch.data.temperature
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 
 private val RANGES = listOf("3 個月" to 92L, "6 個月" to 183L, "1 年" to 366L)
 
@@ -82,6 +86,11 @@ fun DetailScreen(
     var fundError by remember { mutableStateOf<String?>(null) }
     var holding by remember { mutableStateOf<Holding?>(Portfolio.holding(ctx, stock.code)) }
     val news = remember(stock.code) { News.forStock(ctx, stock.code, 7) }
+    val scope = rememberCoroutineScope()
+    var rsCache by remember { mutableStateOf(Radar.cachedRs(ctx)) }
+    var rsBusy by remember { mutableStateOf<String?>(null) }
+    var rsError by remember { mutableStateOf<String?>(null) }
+    var showLines by remember { mutableStateOf(true) }
 
     LaunchedEffect(stock) {
         while (true) {
@@ -115,6 +124,10 @@ fun DetailScreen(
     val newsBias = remember(news) { News.bias(news) }
     val sc = remember(allCandles, chips, newsBias) { if (allCandles.isEmpty()) null else score(allCandles, chips, newsBias) }
     val temp = remember(allCandles, chips, newsBias) { temperature(allCandles, chips, if (news.isEmpty()) null else newsBias) }
+    val radar = remember(allCandles, rsCache) {
+        if (allCandles.size < 30) null else Patterns.analyze(stock, null, allCandles, rsCache?.second?.get(stock.code)?.rs)
+    }
+    val overlays = if (showLines) radar?.patterns?.flatMap { it.lines } ?: emptyList() else emptyList()
     val snapshot = StockSnapshot(stock, quote, allCandles, sc, chips, fund, temp, holding, news.map { News.line(it) })
 
     Scaffold(
@@ -153,7 +166,7 @@ fun DetailScreen(
                         Text(error ?: "", color = MaterialTheme.colorScheme.error)
                         TextButton(onClick = { retry++ }) { Text("重試") }
                     }
-                    else -> CandleChart(candles, selected, { selected = it }, labelColor, Modifier.fillMaxSize())
+                    else -> CandleChart(candles, selected, { selected = it }, labelColor, Modifier.fillMaxSize(), overlays, allCandles.size - candles.size)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -181,6 +194,17 @@ fun DetailScreen(
             }
 
             sc?.let { ScoreCard(it, simple) }
+            if (!loading && error == null) RadarCard(
+                radar, rsCache?.first, rsBusy, rsError,
+                onComputeRs = {
+                    rsError = null
+                    scope.launch {
+                        try { Radar.ensureRs(ctx, repo) { rsBusy = it }; rsCache = Radar.cachedRs(ctx) } catch (e: Exception) { rsError = "RS 計算失敗：" + (e.message ?: e.javaClass.simpleName) }
+                        rsBusy = null
+                    }
+                },
+                showLines = showLines, onShowLines = { showLines = it }, simple = simple,
+            )
             HoldingCard(stock, quote?.last ?: allCandles.lastOrNull()?.close, holding) { holding = it }
             EvaluationCard(snapshot)
             if (news.isNotEmpty()) StockNewsCard(news.take(if (simple) 3 else 8))

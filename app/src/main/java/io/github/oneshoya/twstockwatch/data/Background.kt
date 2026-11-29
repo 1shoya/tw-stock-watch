@@ -103,6 +103,7 @@ class TickWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         runCatching { Tick.brief(ctx, repo) }
         runCatching { Tick.dca(ctx, repo) }
         runCatching { Tick.scan(ctx, repo) }
+        runCatching { RadarWatch.maybeRun(ctx, repo) }
         return Result.success()
     }
 }

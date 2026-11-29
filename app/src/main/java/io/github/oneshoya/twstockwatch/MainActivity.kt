@@ -34,7 +34,6 @@ import io.github.oneshoya.twstockwatch.ui.BriefScreen
 import io.github.oneshoya.twstockwatch.ui.DetailScreen
 import io.github.oneshoya.twstockwatch.ui.HoldingsScreen
 import io.github.oneshoya.twstockwatch.ui.NewsScreen
-import io.github.oneshoya.twstockwatch.ui.PickerScreen
 import io.github.oneshoya.twstockwatch.ui.SearchScreen
 import io.github.oneshoya.twstockwatch.ui.SettingsScreen
 import io.github.oneshoya.twstockwatch.ui.WatchlistScreen
@@ -58,7 +57,7 @@ class MainActivity : ComponentActivity() {
 }
 
 enum class Tab(val label: String, val emoji: String) {
-    NEWS("情報", "📰"), WATCH("自選股", "⭐"), HOLD("持股", "💼"), PICK("AI 選股", "🤖"), SETTINGS("設定", "⚙️"),
+    NEWS("情報", "📰"), WATCH("自選股", "⭐"), HOLD("持股", "💼"), PICK("選股", "🎯"), SETTINGS("設定", "⚙️"),
 }
 
 sealed interface Overlay {
@@ -128,7 +127,7 @@ fun App(repo: StockRepository) {
                     Tab.NEWS -> NewsScreen(repo, watch, onOpenStock = { openStock(resolve(it)) }, onOpenBrief = { overlay = Overlay.Brief })
                     Tab.WATCH -> WatchlistScreen(repo, watch, onOpen = openStock, onSearch = { overlay = Overlay.Search }, onSettings = { tab = Tab.SETTINGS })
                     Tab.HOLD -> HoldingsScreen(repo, stocks, simple, onOpen = openStock)
-                    Tab.PICK -> PickerScreen(repo, stocks, onOpen = openStock, onAddWatch = { setCodes(codes + it.code) })
+                    Tab.PICK -> io.github.oneshoya.twstockwatch.ui.PickHub(repo, stocks, onOpen = openStock, onAddWatch = { setCodes(codes + it.code) })
                     Tab.SETTINGS -> SettingsScreen(simple, { setSimple(it) }) { io.github.oneshoya.twstockwatch.ui.BackgroundSettings(simple) }
                 }
             }

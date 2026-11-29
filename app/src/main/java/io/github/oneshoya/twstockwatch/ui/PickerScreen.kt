@@ -42,7 +42,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 @Composable
-fun PickerScreen(repo: StockRepository, stocks: List<StockInfo>, onOpen: (StockInfo) -> Unit, onAddWatch: (StockInfo) -> Unit) {
+fun PickerScreen(repo: StockRepository, stocks: List<StockInfo>, onOpen: (StockInfo) -> Unit, onAddWatch: (StockInfo) -> Unit, onSwitch: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var group by remember { mutableStateOf("全部產業") }
@@ -53,7 +53,7 @@ fun PickerScreen(repo: StockRepository, stocks: List<StockInfo>, onOpen: (StockI
     var error by remember { mutableStateOf<String?>(null) }
     val byCode = remember(stocks) { stocks.associateBy { it.code } }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("AI 選股") }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("AI 選股") }, actions = { androidx.compose.material3.TextButton(onClick = onSwitch) { Text("型態雷達 →") } }) }) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
