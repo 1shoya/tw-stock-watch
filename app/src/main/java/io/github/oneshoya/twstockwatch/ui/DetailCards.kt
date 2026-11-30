@@ -298,7 +298,7 @@ fun PriceAlertCard(code: String, s: StockSnapshot) {
 }
 
 @Composable
-fun ChipsCard(chips: Chips?, error: String?) {
+fun ChipsCard(chips: Chips?, error: String?, extra: io.github.oneshoya.twstockwatch.data.ChipsExtra? = null) {
     SectionCard("🧮 籌碼分析") {
         when {
             chips == null && error != null -> Text(error, color = MaterialTheme.colorScheme.error)
@@ -324,6 +324,26 @@ fun ChipsCard(chips: Chips?, error: String?) {
                     val last = chips.foreignRatio.last().second
                     val prev = chips.foreignRatio[maxOf(0, chips.foreignRatio.size - 21)].second
                     Text("外資持股比例 ${String.format(Locale.US, "%.2f", last)}%（20 日 ${String.format(Locale.US, "%+.2f", last - prev)}）")
+                }
+                extra?.let { x ->
+                    x.sbl.lastOrNull()?.let { s ->
+                        Text("借券賣出餘額 ${s.balance} 張（20 日 ${fmtSigned(x.sblChange20)}），今日借券賣出 ${s.sell} 張、還券 ${s.ret} 張",
+                            color = changeColor(-(x.sblChange20 ?: 0L).toDouble()))
+                    }
+                    x.lend.lastOrNull()?.let { l ->
+                        Text("借券成交 ${l.volume} 張（${l.date}）" + (l.avgFee?.let { "，平均費率 ${String.format(Locale.US, "%.2f", it)}%" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (x.holders.isNotEmpty()) {
+                        val h = x.holders.last()
+                        val prevH = x.holders.getOrNull(x.holders.size - 2)
+                        Text("千張大戶 ${String.format(Locale.US, "%.2f", h.p1000)}%" +
+                            (prevH?.let { " （週變化 ${String.format(Locale.US, "%+.2f", h.p1000 - it.p1000)}）" } ?: "") +
+                            "，400 張以上 ${String.format(Locale.US, "%.2f", h.p400)}%，股東 ${h.holders} 人（${h.date}）")
+                        if (x.holders.size < 4) Text("集保官方只提供最新一週，App 每週累積一筆，歷史會越來越多。", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("分點進出需要 FinMind 付費方案，目前沒有。", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -440,5 +460,33 @@ fun AskAiCard(s: StockSnapshot) {
             TextButton(onClick = { Advisor.clearHistory(ctx, s.stock.code); history = emptyList() }) { Text("清除") }
         }
         Text("每問一次算一次 AI 用量。", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+fun StatementsCard(rows: List<io.github.oneshoya.twstockwatch.data.StatementRow>?) {
+    SectionCard("🏦 資產負債與現金流") {
+        when {
+            rows == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            rows.isEmpty() -> Text("沒有抓到資產負債表與現金流量表。")
+            else -> {
+                fun yi(v: Double?) = if (v == null) "—" else String.format(Locale.US, "%.1f", v / 1e8)
+                fun p(v: Double?) = if (v == null) "—" else String.format(Locale.US, "%.0f%%", v)
+                Text("單位：億元；現金流為單季", style = MaterialTheme.typography.bodySmall)
+                Row { listOf("季度", "負債比", "流動比", "營業現金流", "自由現金流").forEach { Text(it, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium) } }
+                rows.takeLast(6).forEach { r ->
+                    Row {
+                        Text(r.label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        Text(p(r.debtRatio), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        Text(p(r.currentRatio), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        Text(yi(r.ocf), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = changeColor(r.ocf))
+                        Text(yi(r.fcf), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = changeColor(r.fcf))
+                    }
+                }
+                rows.lastOrNull()?.let { r ->
+                    Text("最新一季存貨 ${yi(r.inventory)} 億、應收帳款 ${yi(r.receivable)} 億、權益 ${yi(r.equity)} 億", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
 }

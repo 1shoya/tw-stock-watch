@@ -92,6 +92,8 @@ fun DetailScreen(
     var rsBusy by remember { mutableStateOf<String?>(null) }
     var rsError by remember { mutableStateOf<String?>(null) }
     var showLines by remember { mutableStateOf(true) }
+    var chipsExtra by remember { mutableStateOf<io.github.oneshoya.twstockwatch.data.ChipsExtra?>(null) }
+    var statements by remember { mutableStateOf<List<io.github.oneshoya.twstockwatch.data.StatementRow>?>(null) }
 
     LaunchedEffect(stock) {
         while (true) {
@@ -112,6 +114,11 @@ fun DetailScreen(
     }
     LaunchedEffect(stock) {
         try { chips = repo.chips(stock.code) } catch (e: Exception) { chipsError = e.message ?: "籌碼載入失敗" }
+    }
+    LaunchedEffect(stock, simple) {
+        if (simple) return@LaunchedEffect
+        if (chipsExtra == null) chipsExtra = runCatching { io.github.oneshoya.twstockwatch.data.ExtraData.chips(ctx, repo, stock.code) }.getOrNull()
+        if (statements == null && !isEtf(stock.code)) statements = runCatching { io.github.oneshoya.twstockwatch.data.ExtraData.statements(repo, stock.code) }.getOrDefault(emptyList())
     }
     LaunchedEffect(stock, quote != null) {
         if (isEtf(stock.code) || fund != null) return@LaunchedEffect
@@ -215,8 +222,8 @@ fun DetailScreen(
             if (news.isNotEmpty()) StockNewsCard(news.take(if (simple) 3 else 8))
             if (!simple) {
                 PriceAlertCard(stock.code, snapshot)
-                ChipsCard(chips, chipsError)
-                if (isEtf(stock.code)) EtfCard() else FundamentalsCard(fund, fundError)
+                ChipsCard(chips, chipsError, chipsExtra)
+                if (isEtf(stock.code)) EtfCard() else { FundamentalsCard(fund, fundError); StatementsCard(statements) }
                 AskAiCard(snapshot)
             }
 

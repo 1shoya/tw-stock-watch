@@ -97,7 +97,6 @@ object Research {
         appendLine("融資／融券餘額（張）近 20 日：")
         ch.margin.takeLast(20).forEach { appendLine("  ${it.date} 資 ${it.margin} 券 ${it.short}" + if (it.margin > 0) " 券資比 ${f1(it.short * 100.0 / it.margin)}%" else "") }
         if (ch.foreignRatio.isNotEmpty()) appendLine("外資持股比例：" + ch.foreignRatio.takeLast(10).joinToString(" ") { "${it.first}:${f2(it.second)}%" })
-        appendLine("App 目前沒有：集保千張大戶比例、借券賣出餘額、分點進出（請列為資料缺口）")
     }
 
     fun fundData(f: Fundamentals?): String = buildString {
@@ -112,7 +111,7 @@ object Research {
             f.months.takeLast(24).forEach { appendLine("  ${it.year}/${it.month}：${f2(it.revenue / 1e8)}（${f1(it.yoy)}%）") }
         }
         f.estimate?.let { appendLine("App 規則推算：${it.year} 全年 EPS ${f2(it.yearLow)}～${f2(it.yearHigh)}") }
-        appendLine("App 目前沒有：現金流量表、資產負債表、存貨與應收週轉、股利政策（請列為資料缺口）")
+        appendLine("App 目前沒有：股利政策、業外收支明細（請列為資料缺口）")
     }
 
     /** 毛利率 ±2 個百分點 × 營收成長 ±5 個百分點的 EPS 敏感度表（手機計算） */

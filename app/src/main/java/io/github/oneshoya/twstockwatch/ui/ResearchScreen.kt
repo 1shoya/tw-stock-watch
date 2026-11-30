@@ -50,6 +50,7 @@ import io.github.oneshoya.twstockwatch.data.Advisor
 import io.github.oneshoya.twstockwatch.data.Ai
 import io.github.oneshoya.twstockwatch.data.Backtest
 import io.github.oneshoya.twstockwatch.data.BtStats
+import io.github.oneshoya.twstockwatch.data.ExtraData
 import io.github.oneshoya.twstockwatch.data.Market
 import io.github.oneshoya.twstockwatch.data.News
 import io.github.oneshoya.twstockwatch.data.Portfolio
@@ -222,9 +223,9 @@ private suspend fun collect(repo: StockRepository, stock: StockInfo?, stocks: Li
     val base = Advisor.contextText(snap)
     return when (tool) {
         ResearchTool.TECH -> base + "\n" + Research.techData(candles)
-        ResearchTool.CHIPS -> base + "\n" + Research.chipsData(chips)
-        ResearchTool.FUND -> base + "\n" + Research.fundData(fund)
-        ResearchTool.SCENARIO -> base + "\n" + Research.fundData(fund) + "\n" + Research.sensitivity(fund)
+        ResearchTool.CHIPS -> base + "\n" + Research.chipsData(chips) + "\n" + ExtraData.chipsText(runCatching { ExtraData.chips(ctx, repo, code) }.getOrNull())
+        ResearchTool.FUND -> base + "\n" + Research.fundData(fund) + "\n" + ExtraData.statementsText(runCatching { ExtraData.statements(repo, code) }.getOrDefault(emptyList()))
+        ResearchTool.SCENARIO -> base + "\n" + Research.fundData(fund) + "\n" + ExtraData.statementsText(runCatching { ExtraData.statements(repo, code) }.getOrDefault(emptyList())) + "\n" + Research.sensitivity(fund)
         ResearchTool.PEER -> base + "\n" + Research.peerData(ctx, repo, code)
         ResearchTool.BACKTEST -> "回測結果：\n" + (bt ?: "")
         ResearchTool.IDEA -> base + "\n" + Research.techData(candles) + "\n" + Research.chipsData(chips)
