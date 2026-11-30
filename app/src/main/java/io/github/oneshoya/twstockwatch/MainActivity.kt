@@ -64,6 +64,7 @@ sealed interface Overlay {
     data object Search : Overlay
     data object Brief : Overlay
     data class Detail(val stock: StockInfo) : Overlay
+    data class Research(val stock: StockInfo?, val back: Overlay?) : Overlay
 }
 
 @Composable
@@ -109,7 +110,9 @@ fun App(repo: StockRepository) {
             simple = simple, onSimpleChange = { setSimple(it) },
             onToggleWatch = { if (o.stock.code in codes) setCodes(codes - o.stock.code) else setCodes(codes + o.stock.code) },
             onBack = { overlay = null },
+            onResearch = { overlay = Overlay.Research(byCode[o.stock.code] ?: o.stock, o) },
         )
+        is Overlay.Research -> io.github.oneshoya.twstockwatch.ui.ResearchScreen(repo, o.stock, stocks) { overlay = o.back }
         null -> Scaffold(
             bottomBar = {
                 NavigationBar {
@@ -126,7 +129,7 @@ fun App(repo: StockRepository) {
                 when (tab) {
                     Tab.NEWS -> NewsScreen(repo, watch, onOpenStock = { openStock(resolve(it)) }, onOpenBrief = { overlay = Overlay.Brief })
                     Tab.WATCH -> WatchlistScreen(repo, watch, onOpen = openStock, onSearch = { overlay = Overlay.Search }, onSettings = { tab = Tab.SETTINGS })
-                    Tab.HOLD -> HoldingsScreen(repo, stocks, simple, onOpen = openStock)
+                    Tab.HOLD -> HoldingsScreen(repo, stocks, simple, onOpen = openStock, onResearch = { overlay = Overlay.Research(null, null) })
                     Tab.PICK -> io.github.oneshoya.twstockwatch.ui.PickHub(repo, stocks, onOpen = openStock, onAddWatch = { setCodes(codes + it.code) })
                     Tab.SETTINGS -> SettingsScreen(simple, { setSimple(it) }) { io.github.oneshoya.twstockwatch.ui.BackgroundSettings(simple) }
                 }

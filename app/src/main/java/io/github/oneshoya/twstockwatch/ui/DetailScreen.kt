@@ -70,6 +70,7 @@ fun DetailScreen(
     onSimpleChange: (Boolean) -> Unit,
     onToggleWatch: () -> Unit,
     onBack: () -> Unit,
+    onResearch: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     var quote by remember { mutableStateOf<Quote?>(null) }
@@ -207,6 +208,10 @@ fun DetailScreen(
             )
             HoldingCard(stock, quote?.last ?: allCandles.lastOrNull()?.close, holding) { holding = it }
             EvaluationCard(snapshot)
+            SectionCard("🔬 AI 研究工具") {
+                Text("交易點子、技術分析、新聞轉研究、策略回測、財報、反方審查、同業估值、情境敏感度、資料查核、籌碼面", style = MaterialTheme.typography.bodySmall)
+                androidx.compose.material3.OutlinedButton(onClick = onResearch, modifier = Modifier.fillMaxWidth()) { Text("開啟研究工具") }
+            }
             if (news.isNotEmpty()) StockNewsCard(news.take(if (simple) 3 else 8))
             if (!simple) {
                 PriceAlertCard(stock.code, snapshot)

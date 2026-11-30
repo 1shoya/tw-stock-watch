@@ -57,7 +57,7 @@ import java.time.LocalDate
 import java.util.Locale
 
 @Composable
-fun HoldingsScreen(repo: StockRepository, stocks: List<StockInfo>, simple: Boolean, onOpen: (StockInfo) -> Unit) {
+fun HoldingsScreen(repo: StockRepository, stocks: List<StockInfo>, simple: Boolean, onOpen: (StockInfo) -> Unit, onResearch: () -> Unit = {}) {
     val ctx = LocalContext.current
     val byCode = remember(stocks) { stocks.associateBy { it.code } }
     fun info(code: String) = byCode[code] ?: StockInfo(code, code, Market.TSE)
@@ -75,7 +75,7 @@ fun HoldingsScreen(repo: StockRepository, stocks: List<StockInfo>, simple: Boole
         rows = Concentration.rows(ctx, quotes.mapValues { it.value.last })
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("持股") }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("持股") }, actions = { androidx.compose.material3.TextButton(onClick = onResearch) { Text("🔬 組合風險／日曆") } }) }) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
