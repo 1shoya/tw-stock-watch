@@ -3,6 +3,11 @@
 package io.github.oneshoya.twstockwatch.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Card
+import io.github.oneshoya.twstockwatch.data.MarketIndex
+import io.github.oneshoya.twstockwatch.data.MarketQuote
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -105,6 +110,7 @@ fun WatchlistScreen(
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            MarketBar(refreshKey)
             val status = buildString {
                 append(if (isMarketOpen()) "盤中，每 15 秒自動更新" else "非交易時段")
                 updated?.let { append(" · 更新於 ").append(it) }
@@ -165,6 +171,36 @@ private fun QuoteRow(stock: StockInfo, q: Quote?, sc: Score?, onClick: () -> Uni
                 color = color,
             )
             Text("${fmtChange(q?.change)}  ${fmtPct(q?.changePct)}", style = MaterialTheme.typography.bodySmall, color = color)
+        }
+    }
+}
+
+@Composable
+private fun MarketBar(refreshKey: Int) {
+    var items by remember { mutableStateOf<List<MarketQuote>>(emptyList()) }
+    LaunchedEffect(refreshKey) {
+        while (true) {
+            runCatching { MarketIndex.all() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { items = it }
+            if (!isMarketOpen() && !MarketIndex.isFuturesActive()) break
+            delay(15_000)
+        }
+    }
+    if (items.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items.forEach { q ->
+            val color = changeColor(q.change)
+            Card {
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Text(q.name + (q.note?.let { "（$it）" } ?: ""), style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(fmtPrice(q.last), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color)
+                    Text("${fmtChange(q.change)} ${fmtPct(q.changePct)}", style = MaterialTheme.typography.labelSmall, color = color)
+                    q.time?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }
         }
     }
 }
