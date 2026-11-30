@@ -38,7 +38,7 @@ data class BtStats(
     fun text(stock: StockInfo, s: Strategy, n: Int, stop: Double?, fee: Double, slip: Double): String = buildString {
         fun p(v: Double?) = if (v == null) "無" else String.format(Locale.US, "%+.1f%%", v * 100)
         appendLine("標的：${stock.name}（${stock.code}），期間 $start ～ $end，未還原權息日 K（FinMind）")
-        appendLine("策略：${s.label}（N=$n${stop?.let { "，停損 ${(it * 100).toInt()}%" } ?: ""}）— ${s.rule}")
+        appendLine("策略：${s.label}（${listOfNotNull(if (s == Strategy.MA || s == Strategy.BREAKOUT) "N=$n" else null, stop?.let { "停損 ${(it * 100).toInt()}%" }).joinToString("，").ifEmpty { "無停損" }}）— ${s.rule}")
         appendLine("成本：手續費 ${String.format(Locale.US, "%.4f", fee * 100)}% 買賣各一次、證交稅 0.3%、滑價每邊 ${slip * 100}%，來回合計約 ${String.format(Locale.US, "%.2f", costPct * 100)}%")
         appendLine("開盤漲停視為買不到（${blockedBuys} 次）、跌停鎖死視為賣不掉順延（${blockedSells} 次）")
         appendLine("結果：總報酬 ${p(totalRet)}，年化 ${p(annual)}，交易 ${trades.size} 次，勝率 ${winRate?.let { String.format(Locale.US, "%.0f%%", it * 100) } ?: "無"}，" +
