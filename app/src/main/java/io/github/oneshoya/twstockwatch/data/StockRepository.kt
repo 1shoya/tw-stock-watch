@@ -112,6 +112,9 @@ class StockRepository(private val ctx: Context) {
 
     // ---------- 盤中報價 ----------
 
+    /** 這次開 App 以來每檔最後一筆真正成交價 */
+    private val lastTrade = java.util.concurrent.ConcurrentHashMap<String, Double>()
+
     suspend fun quotes(stocks: List<StockInfo>): Map<String, Quote> {
         val out = HashMap<String, Quote>()
         for (chunk in stocks.chunked(40)) {
@@ -125,18 +128,29 @@ class StockRepository(private val ctx: Context) {
                 val code = o.optString("c")
                 if (code.isEmpty()) continue
                 val traded = num(o.optString("z"))
+                if (traded != null) lastTrade[code] = traded
                 val bid = o.optString("b").split("_").firstOrNull()?.let { num(it) }
+                val ask = o.optString("a").split("_").firstOrNull()?.let { num(it) }
+                val high = num(o.optString("h")); val low = num(o.optString("l"))
+                val limitUp = num(o.optString("u")); val limitDown = num(o.optString("w"))
+                // 成交價「-」很常見（這一筆剛好沒有成交，或漲跌停鎖住），依序找替代價格
+                val fallback = lastTrade[code]
+                    ?: num(o.optString("pz"))
+                    ?: (if (bid != null && ask != null) (bid + ask) / 2 else null)
+                    ?: (if (limitUp != null && high != null && high >= limitUp) limitUp else null)
+                    ?: (if (limitDown != null && low != null && low <= limitDown) limitDown else null)
+                    ?: bid ?: ask
                 out[code] = Quote(
                     code = code,
                     name = o.optString("n"),
-                    last = traded ?: bid,
+                    last = traded ?: fallback,
                     prevClose = num(o.optString("y")),
                     open = num(o.optString("o")),
                     high = num(o.optString("h")),
                     low = num(o.optString("l")),
                     volumeLots = o.optString("v").toLongOrNull(),
                     time = o.optString("t").ifEmpty { null },
-                    lastIsBid = traded == null && bid != null,
+                    lastIsBid = traded == null && fallback != null,
                 )
             }
         }

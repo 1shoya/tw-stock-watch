@@ -234,7 +234,7 @@ private fun QuoteHeader(stock: StockInfo, q: Quote?) {
         }
         Text(
             "${stock.market.label} · 開 ${fmtPrice(q?.open)} 高 ${fmtPrice(q?.high)} 低 ${fmtPrice(q?.low)} · 量 ${fmtLots(q?.volumeLots)}" +
-                (q?.time?.let { " · $it" } ?: "") + if (q?.lastIsBid == true) " · *尚未成交，顯示買價" else "",
+                (q?.time?.let { " · $it" } ?: "") + if (q?.lastIsBid == true) " · *這一筆沒有成交，顯示參考價" else "",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
