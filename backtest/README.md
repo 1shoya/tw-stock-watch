@@ -14,4 +14,18 @@ python backtest/report.py          # 整理 → results/summary.md、by_stock.cs
 - 個股推薦：至少 5 筆、期望值往全體同方法平均收斂（樣本少時避免挑到運氣好的方法），且 2016～2020 與 2021～ 兩段平均都 > 0
 - 限制：股票池為人工整理、已下市股票 Yahoo 無資料，仍有部分存活者偏差；未計滑價與跌停賣不掉
 
-全體結果見 [results/summary.md](results/summary.md)。僅供研究，不構成投資建議。
+## 全部上市櫃（App 內建資料用這組）
+
+```bash
+python backtest/fetch_all.py && python backtest/fetch_retry.py   # 股票清單 all_stocks.json，BT_FETCH_START=2005-01-01
+BT_SET=all BT_START=2007-01-01 BT_SPLIT=2017-01-01 python backtest/run_backtest.py
+BT_SET=all BT_START=2007-01-01 BT_SPLIT=2017-01-01 python backtest/report.py
+BT_SET=all python backtest/export_app.py                             # → app/src/main/assets/playbook.json
+```
+
+- 約 1,970 檔普通股（不含 ETF、興櫃、存託憑證），2007 起約 19 年；較晚上市的從上市後第 6 個交易日起
+- 資料斷點修正：單日還原收盤變動超過漲跌停 +1% 視為減資或資料錯誤，把之前的價格等比例接起來
+- 推薦門檻 10 筆；期望值先往同產業同方法、再往全體同方法收斂
+- 已下市股票沒有資料，存活者偏差比台灣50 版本更大
+
+全體結果見 [results_all/summary.md](results_all/summary.md)（台灣50 版本在 [results/summary.md](results/summary.md)）。僅供研究，不構成投資建議。
