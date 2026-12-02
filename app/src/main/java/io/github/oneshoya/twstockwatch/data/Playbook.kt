@@ -27,7 +27,9 @@ data class PlaySignal(val date: String, val close: Double, val stop: Double?, va
 data class PlayStock(
     val code: String, val name: String, val market: String, val industry: String,
     /** 近 60 日平均成交值（億元） */
-    val turnover: Double, val start: String, val industryStocks: Int, val bhCagr: Double, val bhMdd: Double,
+    val turnover: Double, val start: String, val industryStocks: Int,
+    /** 已發行股數（張） */
+    val lots: Long, val bhCagr: Double, val bhMdd: Double,
     val randWin: Double, val randAvg: Double, val best: List<String>,
     val stats: Map<String, PlayStat>, val signals: Map<String, PlaySignal>,
 )
@@ -100,7 +102,7 @@ data class PlayBook(
                     val best = s.getJSONArray("best").let { b -> (0 until b.length()).map { b.getString(it) } }
                     PlayStock(
                         s.getString("code"), s.getString("name"), s.optString("mk"), s.optString("ind"),
-                        s.optDouble("tv", 0.0), s.optString("start", period.getString("start")), s.optInt("ind_k"), bh.optDouble(0), bh.optDouble(1),
+                        s.optDouble("tv", 0.0), s.optString("start", period.getString("start")), s.optInt("ind_k"), s.optLong("lots"), bh.optDouble(0), bh.optDouble(1),
                         r20.optDouble(0), r20.optDouble(1), best, stats, sig,
                     )
                 }

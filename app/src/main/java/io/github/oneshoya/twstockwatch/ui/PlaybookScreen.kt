@@ -123,7 +123,7 @@ private fun StockMode(book: PlayBook, code: String, notCovered: String?, onPick:
         if (q.isBlank()) emptyList() else book.stocks.filter { it.code.startsWith(q.trim()) || it.name.contains(q.trim()) }.take(8)
     }
     if (q.isNotBlank()) {
-        if (hits.isEmpty()) Text("「$q」不在回測範圍內（${book.universe}，不含 ETF 與興櫃，上市未滿約一年的也沒有）。", color = MaterialTheme.colorScheme.error)
+        if (hits.isEmpty()) Text("「$q」不在回測範圍內（${book.universe}；不含 ETF、興櫃、已下市，股本未滿 5 萬張與上市未滿約一年的也沒有）。", color = MaterialTheme.colorScheme.error)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             hits.forEach { s -> FilterChip(selected = s.code == code, onClick = { onPick(s.code); q = "" }, label = { Text("${s.name} ${s.code}") }) }
         }
@@ -135,14 +135,14 @@ private fun StockMode(book: PlayBook, code: String, notCovered: String?, onPick:
         }
     }
     if (notCovered != null) {
-        Text("$notCovered 不在回測範圍內（${book.universe}，不含 ETF 與興櫃，上市未滿約一年的也沒有），先顯示其他股票。", color = MaterialTheme.colorScheme.error)
+        Text("$notCovered 不在回測範圍內（${book.universe}；不含 ETF、興櫃、已下市，股本未滿 5 萬張與上市未滿約一年的也沒有），先顯示其他股票。", color = MaterialTheme.colorScheme.error)
     }
     val s = book.stockByCode[code] ?: book.stockByCode["2330"] ?: book.stocks.firstOrNull() ?: return
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Text("${s.name}（${s.code}）", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         OutlinedButton(onClick = { onOpen(StockInfo(s.code, s.name, if (s.market == "tpex") Market.OTC else Market.TSE)) }) { Text("看K線") }
     }
-    Text(listOfNotNull(if (s.market == "tpex") "上櫃" else "上市", s.industry.ifBlank { null }, "近60日均成交值 ${fmtTurnover(s.turnover)}",
+    Text(listOfNotNull(if (s.market == "tpex") "上櫃" else "上市", s.industry.ifBlank { null }, if (s.lots > 0) String.format(Locale.US, "股本 %,d 張", s.lots) else null, "近60日均成交值 ${fmtTurnover(s.turnover)}",
         if (s.start > book.start) "資料從 ${s.start} 起" else null).joinToString("・"), style = MaterialTheme.typography.bodySmall)
     if (s.turnover < 0.1) Notice("這檔每天成交值不到 1000 萬，回測假設用開盤價買賣，實際可能買不到或滑價很大，數字請打折看。")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

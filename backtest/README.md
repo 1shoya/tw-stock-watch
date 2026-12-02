@@ -23,9 +23,10 @@ BT_SET=all BT_START=2007-01-01 BT_SPLIT=2017-01-01 python backtest/report.py
 BT_SET=all python backtest/export_app.py                             # → app/src/main/assets/playbook.json
 ```
 
-- 約 1,970 檔普通股（不含 ETF、興櫃、存託憑證），2007 起約 19 年；較晚上市的從上市後第 6 個交易日起
+- `python backtest/fetch_shares.py` 抓目前上市櫃公司的已發行股數（shares.json）；只納入**仍上市櫃且已發行股數 ≥ 5 萬張**的 1,563 檔（已下市、轉興櫃、小型股排除）
+- 2007 起約 19 年；較晚上市的從上市後第 6 個交易日起
 - 資料斷點修正：單日還原收盤變動超過漲跌停 +1% 視為減資或資料錯誤，把之前的價格等比例接起來
 - 推薦門檻 10 筆；期望值先往同產業同方法、再往全體同方法收斂
-- 已下市股票沒有資料，存活者偏差比台灣50 版本更大
+- 排除已下市股票代表結果有存活者偏差，會偏樂觀
 
 全體結果見 [results_all/summary.md](results_all/summary.md)（台灣50 版本在 [results/summary.md](results/summary.md)）。僅供研究，不構成投資建議。

@@ -44,10 +44,10 @@ def main():
             ms[m["key"]] = row
         sig = {m["key"]: m["recent"][-1] for m in s["methods"] if m.get("recent")}
         extra = INFO.get(code, ["", "twse" if SET != "all" else "", ""])
-        stocks.append(dict(code=code, name=s["name"], mk=extra[1], ind=s.get("industry") or extra[2], ind_k=s.get("ind_stocks", 0), tv=r(s.get("turnover", 0) / 1e8, 2),
+        stocks.append(dict(code=code, name=s["name"], mk=extra[1], ind=s.get("industry") or extra[2], ind_k=s.get("ind_stocks", 0), tv=r(s.get("turnover", 0) / 1e8, 2), lots=(s.get("shares") or 0) // 1000,
                            start=s.get("start", d["period"]["start"]), bh=[r(s["bh"]["cagr"]), r(s["bh"]["mdd"])],
                            r20=[r(s["rand20"]["win"]), r(s["rand20"]["avg"])], best=s["best"], m=ms, sig=sig))
-    out = dict(version=2, min_n=d.get("min_n", 5), split=d.get("split", "2021-01-01"), universe=("全部上市櫃普通股" if SET == "all" else "台灣50新舊成分股"), period=d["period"], fields=FIELDS + ["eligible"], rand20=d["rand20"], bh=d["bh"],
+    out = dict(version=2, min_n=d.get("min_n", 5), split=d.get("split", "2021-01-01"), universe=("上市櫃普通股（股本 ≥ 5 萬張）" if SET == "all" else "台灣50新舊成分股"), period=d["period"], fields=FIELDS + ["eligible"], rand20=d["rand20"], bh=d["bh"],
                methods=methods, stocks=stocks)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     json.dump(out, open(OUT, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))

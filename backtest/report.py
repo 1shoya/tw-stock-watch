@@ -24,6 +24,11 @@ SPLIT = os.environ.get("BT_SPLIT", "2021-01-01")
 INFO = json.load(open(os.path.join(HERE, "all_stocks.json"), encoding="utf-8")) if os.path.exists(os.path.join(HERE, "all_stocks.json")) else {}
 
 
+# 只納入目前仍上市櫃、且已發行股數 ≥ 5 萬張（5,000 萬股）的股票；已下市或轉興櫃的不在名單裡
+MIN_SHARES = int(os.environ.get("BT_MIN_SHARES", "50000000"))
+SHARES = json.load(open(os.path.join(HERE, "shares.json"))) if os.path.exists(os.path.join(HERE, "shares.json")) else {}
+
+
 def industry(code):
     v = INFO.get(code)
     return v[2].rstrip("類") if v else ""
@@ -32,6 +37,9 @@ def industry(code):
 def main():
     R = pd.read_pickle(os.path.join(HERE, RESULTS, "raw.pkl"))
     meta, res = R["meta"], R["res"]
+    if SET == "all" and SHARES:
+        res = {c: v for c, v in res.items() if c in SHARES and SHARES[c][1] >= MIN_SHARES}
+        print("納入", len(res), "檔")
     pooled = {}
     for k in meta:
         tr = [t for c in res for t in res[c][k]["trades"]]
@@ -94,7 +102,7 @@ def main():
             rows.append(dict(stock_id=code, name=UNIVERSE[code], method=meta[k]["name"], **{x: m[x] for x in
                         ("n", "win", "avg", "med", "pf", "days", "mdd", "cagr", "is_n", "is_avg", "oos_n", "oos_avg", "score", "eligible")}))
         el = sorted([m for m in ms if m["eligible"]], key=lambda m: -m["score"])
-        stocks[code] = dict(name=UNIVERSE[code], industry=industry(code),
+        stocks[code] = dict(name=UNIVERSE[code], industry=industry(code), shares=SHARES.get(code, [None, None])[1],
                             ind_stocks=ind_stats.get((industry(code), next(iter(meta))), {}).get("stocks", 0), last=r["_last"]["date"], close=r["_last"]["close"],
                             turnover=r["_last"]["turnover"], start=r["_last"]["start"],
                             bh=r["_bh"]["stats"], rand20=r["_rand20"]["stats"], methods=ms,
@@ -108,7 +116,7 @@ def main():
     p = lambda x: "—" if x is None else f"{x*100:+.1f}%"
     q = lambda x: "—" if x is None else f"{x*100:.0f}%"
     lines = ["# 技術型態回測：全體合併結果", "",
-             f"期間 {out['period']['start']} ～ {out['period']['end']}，{len(stocks)} 檔（{'全部上市櫃普通股' if SET == 'all' else '台灣50 新舊成分股'}），還原權息日K，含手續費 0.1425%×2 與證交稅 0.3%。", "",
+             f"期間 {out['period']['start']} ～ {out['period']['end']}，{len(stocks)} 檔（{'上市櫃普通股，已發行股數 ≥ 5 萬張，不含已下市' if SET == 'all' else '台灣50 新舊成分股'}），還原權息日K，含手續費 0.1425%×2 與證交稅 0.3%。", "",
              f"基準：任意一天買進持有 20 日，勝率 {q(rnd['win'])}、平均 {p(rnd['avg'])}；買進持有到底，年化中位數 {p(bh['cagr_med'])}、最大回撤中位數 {p(bh['mdd_med'])}。", "",
              "| 方法 | 交易數 | 勝率 | 平均每筆 | 獲利因子 | 平均持有日 | 前段平均 | 後段平均 | 個股年化中位數 | 個股最大回撤中位數 |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
