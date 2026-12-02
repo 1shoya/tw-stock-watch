@@ -71,6 +71,7 @@ fun DetailScreen(
     onToggleWatch: () -> Unit,
     onBack: () -> Unit,
     onResearch: () -> Unit = {},
+    onPlaybook: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     var quote by remember { mutableStateOf<Quote?>(null) }
@@ -218,6 +219,7 @@ fun DetailScreen(
             SectionCard("🔬 AI 研究工具") {
                 Text("交易點子、技術分析、新聞轉研究、策略回測、財報、反方審查、同業估值、情境敏感度、資料查核、籌碼面", style = MaterialTheme.typography.bodySmall)
                 androidx.compose.material3.OutlinedButton(onClick = onResearch, modifier = Modifier.fillMaxWidth()) { Text("開啟研究工具") }
+                androidx.compose.material3.OutlinedButton(onClick = onPlaybook, modifier = Modifier.fillMaxWidth()) { Text("🧭 這支股票怎麼玩（回測勝率）") }
             }
             if (news.isNotEmpty()) StockNewsCard(news.take(if (simple) 3 else 8))
             if (!simple) {

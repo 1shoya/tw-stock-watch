@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
 }
 
 enum class Tab(val label: String, val emoji: String) {
-    NEWS("情報", "📰"), WATCH("自選股", "⭐"), HOLD("持股", "💼"), PICK("選股", "🎯"), SETTINGS("設定", "⚙️"),
+    NEWS("情報", "📰"), WATCH("自選股", "⭐"), HOLD("持股", "💼"), PICK("選股", "🎯"), PLAY("怎麼玩", "🧭"), SETTINGS("設定", "⚙️"),
 }
 
 sealed interface Overlay {
@@ -77,6 +77,7 @@ fun App(repo: StockRepository) {
     var listReload by remember { mutableIntStateOf(0) }
     var codes by remember { mutableStateOf(Watchlist.load(ctx)) }
     var simple by remember { mutableStateOf(Prefs.simpleMode(ctx)) }
+    var playCode by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(listReload) {
         listError = null
@@ -111,6 +112,7 @@ fun App(repo: StockRepository) {
             onToggleWatch = { if (o.stock.code in codes) setCodes(codes - o.stock.code) else setCodes(codes + o.stock.code) },
             onBack = { overlay = null },
             onResearch = { overlay = Overlay.Research(byCode[o.stock.code] ?: o.stock, o) },
+            onPlaybook = { playCode = o.stock.code; tab = Tab.PLAY; overlay = null },
         )
         is Overlay.Research -> io.github.oneshoya.twstockwatch.ui.ResearchScreen(repo, o.stock, stocks) { overlay = o.back }
         null -> Scaffold(
@@ -118,7 +120,7 @@ fun App(repo: StockRepository) {
                 NavigationBar {
                     Tab.entries.filter { !(simple && it == Tab.PICK) }.forEach { t ->
                         NavigationBarItem(
-                            selected = tab == t, onClick = { tab = t },
+                            selected = tab == t, onClick = { tab = t; if (t == Tab.PLAY) playCode = null },
                             icon = { Text(t.emoji) }, label = { Text(t.label) },
                         )
                     }
@@ -131,6 +133,7 @@ fun App(repo: StockRepository) {
                     Tab.WATCH -> WatchlistScreen(repo, watch, onOpen = openStock, onSearch = { overlay = Overlay.Search }, onSettings = { tab = Tab.SETTINGS })
                     Tab.HOLD -> HoldingsScreen(repo, stocks, simple, onOpen = openStock, onResearch = { overlay = Overlay.Research(null, null) })
                     Tab.PICK -> io.github.oneshoya.twstockwatch.ui.PickHub(repo, stocks, onOpen = openStock, onAddWatch = { setCodes(codes + it.code) })
+                    Tab.PLAY -> io.github.oneshoya.twstockwatch.ui.PlaybookScreen(playCode, onOpen = openStock)
                     Tab.SETTINGS -> SettingsScreen(simple, { setSimple(it) }) { io.github.oneshoya.twstockwatch.ui.BackgroundSettings(simple) }
                 }
             }
