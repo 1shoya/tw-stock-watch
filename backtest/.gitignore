@@ -2,3 +2,6 @@ data/
 results/raw.pkl
 results/report.json
 __pycache__/
+results_all/raw.pkl
+results_all/report.json
+results_all/by_stock.csv

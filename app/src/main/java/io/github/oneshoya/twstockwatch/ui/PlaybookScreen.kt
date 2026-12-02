@@ -50,6 +50,7 @@ import java.util.Locale
 private fun p1(v: Double?) = if (v == null) "—" else String.format(Locale.US, "%+.1f%%", v * 100)
 private fun p0(v: Double?) = if (v == null) "—" else String.format(Locale.US, "%.0f%%", v * 100)
 private fun signColor(v: Double?) = changeColor(v)
+private fun fmtTurnover(yi: Double) = if (yi >= 1) String.format(Locale.US, "%.1f 億", yi) else String.format(Locale.US, "%.0f 萬", yi * 1e4)
 
 /**
  * 這支股票怎麼玩：用回測結果回答兩個問題
@@ -59,12 +60,19 @@ private fun signColor(v: Double?) = changeColor(v)
 @Composable
 fun PlaybookScreen(initialCode: String?, onOpen: (StockInfo) -> Unit) {
     val ctx = LocalContext.current
-    val book = remember { runCatching { PlayBook.load(ctx) }.getOrNull() }
+    var book by remember { mutableStateOf(PlayBook.cached()) }
+    var loading by remember { mutableStateOf(book == null) }
+    LaunchedEffect(Unit) {
+        if (book == null) {
+            book = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { PlayBook.load(ctx) }.getOrNull() }
+            loading = false
+        }
+    }
     var byStock by remember { mutableStateOf(Prefs.bool(ctx, "play_by_stock", true)) }
-    var code by remember { mutableStateOf(initialCode?.takeIf { book?.stockByCode?.containsKey(it) == true } ?: Prefs.str(ctx, "play_code", "2330")) }
+    var code by remember { mutableStateOf(initialCode ?: Prefs.str(ctx, "play_code", "2330")) }
     var method by remember { mutableStateOf(Prefs.str(ctx, "play_method", "donchian")) }
     var notCovered by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(initialCode) {
+    LaunchedEffect(initialCode, book) {
         if (initialCode != null) {
             if (book?.stockByCode?.containsKey(initialCode) == true) { code = initialCode; byStock = true; notCovered = null; Prefs.setStr(ctx, "play_code", initialCode) }
             else { byStock = true; notCovered = initialCode }
@@ -72,8 +80,10 @@ fun PlaybookScreen(initialCode: String?, onOpen: (StockInfo) -> Unit) {
     }
 
     Scaffold(topBar = { TopAppBar(title = { Text("這支股票怎麼玩") }) }) { padding ->
+        val book = book
         if (book == null) {
-            Text("回測資料讀取失敗，請重新安裝最新版。", Modifier.padding(padding).padding(16.dp), color = MaterialTheme.colorScheme.error)
+            if (loading) Text("讀取回測資料中…", Modifier.padding(padding).padding(16.dp))
+            else Text("回測資料讀取失敗，請重新安裝最新版。", Modifier.padding(padding).padding(16.dp), color = MaterialTheme.colorScheme.error)
             return@Scaffold
         }
         Column(
@@ -95,8 +105,8 @@ fun PlaybookScreen(initialCode: String?, onOpen: (StockInfo) -> Unit) {
             }
             HorizontalDivider()
             Text(
-                "回測期間 ${book.start}～${book.end}，${book.stocks.size} 檔台灣50新舊成分股，還原權息日K，每筆已扣手續費 0.1425%×2 與證交稅 0.3%。" +
-                    "訊號收盤確認、隔天開盤進場；未計滑價。推薦方法需至少 5 筆交易、且 2016～2020 與 2021～ 兩段都賺；樣本少的期望值會往全體平均拉回。" +
+                "回測期間 ${book.start}～${book.end}（較晚上市的從上市日起），${book.universe} ${book.stocks.size} 檔，還原權息日K，每筆已扣手續費 0.1425%×2 與證交稅 0.3%。" +
+                    "訊號收盤確認、隔天開盤進場；推薦需至少 ${book.minN} 筆交易，樣本少時期望值會往同產業、再往全體的平均拉回；未計滑價，成交量小的股票實際成交可能更差。已下市股票沒有資料，結果偏樂觀。前後兩段（${book.periodA()}、${book.periodB()}）都要賺才推薦。" +
                     "過去績效不代表未來，僅供研究，不構成投資建議。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -113,32 +123,35 @@ private fun StockMode(book: PlayBook, code: String, notCovered: String?, onPick:
         if (q.isBlank()) emptyList() else book.stocks.filter { it.code.startsWith(q.trim()) || it.name.contains(q.trim()) }.take(8)
     }
     if (q.isNotBlank()) {
-        if (hits.isEmpty()) Text("「$q」不在回測範圍內，目前只有台灣50新舊成分股 ${book.stocks.size} 檔。", color = MaterialTheme.colorScheme.error)
+        if (hits.isEmpty()) Text("「$q」不在回測範圍內（${book.universe}；不含 ETF、興櫃、已下市，股本未滿 5 萬張與上市未滿約一年的也沒有）。", color = MaterialTheme.colorScheme.error)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             hits.forEach { s -> FilterChip(selected = s.code == code, onClick = { onPick(s.code); q = "" }, label = { Text("${s.name} ${s.code}") }) }
         }
     } else {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("2330", "2317", "2454", "2308", "2382", "2881", "2412", "2603").mapNotNull { book.stockByCode[it] }.forEach { s ->
+            listOf("2330", "2317", "2454", "2308", "2382", "2881", "2603", "3008").mapNotNull { book.stockByCode[it] }.forEach { s ->
                 FilterChip(selected = s.code == code, onClick = { onPick(s.code) }, label = { Text(s.name) })
             }
         }
     }
     if (notCovered != null) {
-        Text("$notCovered 不在回測範圍內（目前只有台灣50新舊成分股），先顯示其他股票。", color = MaterialTheme.colorScheme.error)
+        Text("$notCovered 不在回測範圍內（${book.universe}；不含 ETF、興櫃、已下市，股本未滿 5 萬張與上市未滿約一年的也沒有），先顯示其他股票。", color = MaterialTheme.colorScheme.error)
     }
-    val s = book.stockByCode[code] ?: return
+    val s = book.stockByCode[code] ?: book.stockByCode["2330"] ?: book.stocks.firstOrNull() ?: return
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Text("${s.name}（${s.code}）", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        OutlinedButton(onClick = { onOpen(StockInfo(s.code, s.name, Market.TSE)) }) { Text("看K線") }
+        OutlinedButton(onClick = { onOpen(StockInfo(s.code, s.name, if (s.market == "tpex") Market.OTC else Market.TSE)) }) { Text("看K線") }
     }
+    Text(listOfNotNull(if (s.market == "tpex") "上櫃" else "上市", s.industry.ifBlank { null }, if (s.lots > 0) String.format(Locale.US, "股本 %,d 張", s.lots) else null, "近60日均成交值 ${fmtTurnover(s.turnover)}",
+        if (s.start > book.start) "資料從 ${s.start} 起" else null).joinToString("・"), style = MaterialTheme.typography.bodySmall)
+    if (s.turnover < 0.1) Notice("這檔每天成交值不到 1000 萬，回測假設用開盤價買賣，實際可能買不到或滑價很大，數字請打折看。")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         Kpi("買進持有年化", p1(s.bhCagr), signColor(s.bhCagr), Modifier.weight(1f))
         Kpi("持有最大回撤", p1(s.bhMdd), signColor(s.bhMdd), Modifier.weight(1f))
         Kpi("隨便買抱20日勝率", p0(s.randWin), null, Modifier.weight(1f))
     }
     if (s.best.isEmpty()) {
-        Notice("這檔沒有任何方法同時符合「至少 5 筆交易、前後兩段都賺」。技術訊號在這檔不穩定，買進持有或看基本面比較實際。")
+        Notice("這檔沒有任何方法同時符合「至少 ${book.minN} 筆交易、前後兩段都賺」。技術訊號在這檔不穩定，買進持有或看基本面比較實際。")
     }
     s.best.forEachIndexed { i, k -> MethodPlan(book, s, k, i, onMethod) }
     s.best.firstOrNull()?.let { k ->
@@ -148,7 +161,7 @@ private fun StockMode(book: PlayBook, code: String, notCovered: String?, onPick:
     Text("全部方法（依推薦分數）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     s.stats.entries.sortedByDescending { it.value.score }.forEach { (k, st) ->
         val m = book.methodByKey[k] ?: return@forEach
-        StatRow(m.name, st, highlight = k in s.best) { onMethod(k) }
+        StatRow(book, m.name, st, highlight = k in s.best) { onMethod(k) }
     }
 }
 
@@ -164,7 +177,7 @@ private fun MethodPlan(book: PlayBook, s: PlayStock, key: String, rank: Int, onM
             Text(if (rank == 0) "推薦方法" else "第 ${rank + 1} 名", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(m.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                if (st.n < 10) Text("樣本少", color = Color(0xFFB26A00), style = MaterialTheme.typography.labelMedium)
+                if (st.n < 20) Text("樣本偏少", color = Color(0xFFB26A00), style = MaterialTheme.typography.labelMedium)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Kpi("勝率", p0(st.win), null, Modifier.weight(1f))
@@ -172,8 +185,11 @@ private fun MethodPlan(book: PlayBook, s: PlayStock, key: String, rank: Int, onM
                 Kpi("交易數", "${st.n} 筆", null, Modifier.weight(1f))
             }
             Text("平均持有 ${st.days?.let { String.format(Locale.US, "%.0f", it) } ?: "—"} 日、策略最大回撤 ${p1(st.mdd)}；" +
-                "2016～2020 平均 ${p1(st.isAvg)}（${st.isN} 筆）、2021～ 平均 ${p1(st.oosAvg)}（${st.oosN} 筆）",
+                "${book.periodA()} 平均 ${p1(st.isAvg)}（${st.isN} 筆）、${book.periodB()} 平均 ${p1(st.oosAvg)}（${st.oosN} 筆）",
                 style = MaterialTheme.typography.bodySmall)
+            if (st.indN > st.n) Text("同產業「${s.industry}」${s.industryStocks} 檔合計 ${st.indN} 筆：勝率 ${p0(st.indWin)}、每筆平均 ${p1(st.indAvg)}" +
+                if (st.n < 20) "。這檔自己的筆數不多，同產業的數字比較可靠" else "",
+                style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
             RuleLine("進場時間點", m.entry)
             if (m.stop.isNotBlank()) RuleLine("停損設在哪", m.stop)
             if (m.target.isNotBlank()) RuleLine("停利設在哪", m.target)
@@ -212,22 +228,24 @@ private fun MethodMode(book: PlayBook, key: String, onPick: (String) -> Unit, on
             Kpi("獲利因子", String.format(Locale.US, "%.2f", m.pf), null, Modifier.weight(1f))
         }
         Text("${book.stocks.size} 檔合併 ${m.n} 筆，平均持有 ${String.format(Locale.US, "%.0f", m.days)} 日；" +
-            "2016～2020 平均 ${p1(m.isAvg)}、2021～ 平均 ${p1(m.oosAvg)}。對照：任一天買進抱 20 日勝率 ${p0(book.randWin)}、平均 ${p1(book.randAvg)}。",
+            "${book.periodA()} 平均 ${p1(m.isAvg)}、${book.periodB()} 平均 ${p1(m.oosAvg)}。對照：任一天買進抱 20 日勝率 ${p0(book.randWin)}、平均 ${p1(book.randAvg)}。",
             style = MaterialTheme.typography.bodySmall)
     }
-    val ranked = remember(key) { book.rankFor(m.key) }
+    var liquidOnly by remember { mutableStateOf(true) }
+    FilterChip(selected = liquidOnly, onClick = { liquidOnly = !liquidOnly }, label = { Text("只看日均成交值 ≥ 5000 萬") })
+    val ranked = remember(key, liquidOnly) { book.rankFor(m.key, if (liquidOnly) 0.5 else 0.0) }
     val good = ranked.filter { it.second.eligible }
-    Text(if (good.isEmpty()) "沒有股票在這個方法上同時符合「至少 5 筆、前後兩段都賺」" else "最適合這個方法的股票（${good.size} 檔符合條件）",
+    Text(if (good.isEmpty()) "沒有股票在這個方法上同時符合「至少 ${book.minN} 筆、前後兩段都賺」" else "最適合這個方法的股票（${good.size} 檔符合條件）",
         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     Text("點一下看那檔的完整建議。", style = MaterialTheme.typography.bodySmall)
     ranked.take(30).forEach { (s, st) ->
-        StatRow("${s.name} ${s.code}" + if (m.key in s.best.take(1)) " ★" else "", st, highlight = st.eligible) { onStock(s.code) }
+        StatRow(book, "${s.name} ${s.code}" + (if (m.key in s.best.take(1)) " ★" else "") + (if (s.turnover < 0.1) "（量小）" else ""), st, highlight = st.eligible) { onStock(s.code) }
     }
     Text("★ 代表這個方法也是該股的第一推薦。", style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
-private fun StatRow(title: String, st: PlayStat, highlight: Boolean, onClick: () -> Unit) {
+private fun StatRow(book: PlayBook, title: String, st: PlayStat, highlight: Boolean, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp)) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text(title, fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f))
@@ -237,7 +255,7 @@ private fun StatRow(title: String, st: PlayStat, highlight: Boolean, onClick: ()
         }
         val tag = when {
             st.eligible -> "前段 ${p1(st.isAvg)}／後段 ${p1(st.oosAvg)}"
-            st.n < 5 -> "交易少於 5 筆，不列入推薦"
+            st.n < book.minN -> "只有 ${st.n} 筆，少於 ${book.minN} 筆不列入推薦" + (if (st.indN > 0) "；同產業合計 ${st.indN} 筆平均 ${p1(st.indAvg)}" else "")
             else -> "前段 ${p1(st.isAvg)}／後段 ${p1(st.oosAvg)}，不穩定"
         }
         Text(tag, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

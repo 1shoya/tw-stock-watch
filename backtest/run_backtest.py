@@ -14,14 +14,21 @@ sys.path.insert(0, HERE)
 from strategies import build
 from universe import UNIVERSE
 
+# BT_SET=all：全部上市櫃（data/prices_all.csv.gz、results_all/）；預設為台灣50新舊成分股
+SET = os.environ.get("BT_SET", "tw50")
+PRICES = "prices_all.csv.gz" if SET == "all" else "prices.csv.gz"
+RESULTS = "results_all" if SET == "all" else "results"
+if SET == "all":
+    UNIVERSE = {k: v[0] for k, v in json.load(open(os.path.join(HERE, "all_stocks.json"), encoding="utf-8")).items()}
+
 FEE, TAX = 0.001425, 0.003
-START = "2016-01-01"      # 2015 年的資料只拿來暖機算指標
-SPLIT = "2021-01-01"      # 前段 2016～2020、後段 2021～至今，檢查結果是否穩定
+START = os.environ.get("BT_START", "2016-01-01")  # 之前的資料只拿來暖機算指標
+SPLIT = os.environ.get("BT_SPLIT", "2021-01-01")  # 前段／後段分開檢查，結果要兩段都穩定
 SHRINK_K = 10             # 個股樣本少時，往全體平均收斂的強度
 
 
 def load():
-    d = pd.read_csv(os.path.join(HERE, "data", "prices.csv.gz"), dtype={"stock_id": str})
+    d = pd.read_csv(os.path.join(HERE, "data", PRICES), dtype={"stock_id": str})
     f = d["adj_close"] / d["close"]
     for col in ("open", "high", "low"):
         d[col] = d[col] * f
@@ -136,9 +143,28 @@ def _f(x):
     return None if np.isnan(x) else round(float(x), 2)
 
 
+def clean(df):
+    """修正資料斷點：台股有漲跌停（2015-06 前 7%、之後 10%），單日還原收盤變動超過限制 +1%
+    幾乎都是減資、除權還原誤差或資料錯誤，不是真的漲跌。把斷點之前的價格整段乘上比例，讓斷點消失，
+    避免被誤判成跳空、突破或停損。上市前 5 個交易日（無漲跌幅限制）直接捨棄。"""
+    df = df.iloc[5:].reset_index(drop=True)
+    c = df["close"].to_numpy(float)
+    lim = np.where(df["date"].to_numpy() < "2015-06-01", 0.075, 0.105) + 0.01
+    r = np.r_[0, c[1:] / c[:-1] - 1]
+    bad = np.flatnonzero(np.abs(r) > lim)
+    if len(bad):
+        f = np.ones(len(c))
+        for t in bad:
+            f[:t] *= c[t] / c[t - 1]
+        for col in ("open", "high", "low", "close"):
+            df[col] = df[col].to_numpy(float) * f
+    return df
+
+
 def run_stock(args):
     code, df = args
     df = df.sort_values("date").reset_index(drop=True)
+    df = clean(df)
     dates = df["date"].tolist()
     o, h, l, c, v = (df[k].to_numpy(float) for k in ("open", "high", "low", "close", "volume"))
     s0 = int(np.searchsorted(np.array(dates), START))
@@ -161,7 +187,8 @@ def run_stock(args):
     rr = c[s0 + 21:] / o[s0 + 1:len(c) - 20] if len(c) - s0 > 30 else np.array([])
     rr = (o[s0 + 21:] * (1 - FEE - TAX)) / (o[s0 + 1:len(o) - 20] * (1 + FEE)) - 1
     res["_rand20"] = dict(stats=dict(n=len(rr), win=float((rr > 0).mean()), avg=float(rr.mean())))
-    res["_last"] = dict(date=dates[-1], close=float(df["close"].iloc[-1]),
+    tv = (df["close"] * df["volume"]).iloc[-60:].mean()  # 近 60 日平均成交值（元）
+    res["_last"] = dict(date=dates[-1], close=float(df["close"].iloc[-1]), turnover=float(tv), start=dates[s0],
                         signals={p.key: [dict(date=dates[i], close=float(c[i]), stop=_f(p.stop[i]), target=_f(p.target[i]))
                                          for i in np.flatnonzero(p.entry[-10:]) + len(c) - 10] for p in plans})
     return code, res
@@ -177,9 +204,9 @@ def main():
         for code, res in ex.map(run_stock, jobs):
             if res:
                 out[code] = res
-                print(code, "ok", flush=True)
-    os.makedirs(os.path.join(HERE, "results"), exist_ok=True)
-    pd.to_pickle(dict(meta=meta, res=out), os.path.join(HERE, "results", "raw.pkl"))
+                print(code, "ok", flush=True) if SET != "all" else None
+    os.makedirs(os.path.join(HERE, RESULTS), exist_ok=True)
+    pd.to_pickle(dict(meta=meta, res=out), os.path.join(HERE, RESULTS, "raw.pkl"))
 
 
 if __name__ == "__main__":
