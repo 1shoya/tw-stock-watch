@@ -30,3 +30,16 @@ BT_SET=all python backtest/export_app.py                             # → app/s
 - 排除已下市股票代表結果有存活者偏差，會偏樂觀
 
 全體結果見 [results_all/summary.md](results_all/summary.md)（台灣50 版本在 [results/summary.md](results/summary.md)）。僅供研究，不構成投資建議。
+
+## 明日勝率（App「怎麼玩 → 明日勝率」）
+
+```bash
+python backtest/nextday_build.py    # 2007 起日 K → nextday/model.json、results_nextday/summary.md（約 7 分鐘）
+python backtest/nextday_hourly.py   # 近 3 年 60 分 K（最近 2 天）加分項驗證 → results_nextday/hourly.md
+python backtest/nextday_today.py    # 抓近一年日 K 與近 5 天 60 分 K，輸出今天的 nextday/nextday.json
+```
+
+- 每檔每天的線形轉成 15 種訊號（`nextday_features.py`），統計隔天收盤漲／平／跌的比例，用多項式邏輯斯迴歸合起來；2007～2018 訓練、2019 起樣本外驗證，見 [results_nextday/summary.md](results_nextday/summary.md)
+- 「漲」＝隔天還原權息收盤 > 今天收盤；排行榜只放近 20 日均成交值 ≥ 3,000 萬，預設排除今天漲停（看空排除跌停）
+- 60 分 K 只有近 3 年，驗證沒有穩定改善就只當參考，見 [results_nextday/hourly.md](results_nextday/hourly.md)
+- `.github/workflows/nextday.yml` 平日 16:30、19:30（台北）跑 `nextday_today.py`，結果放在 Release `nextday-data`，App 直接下載；每月 1 日重估模型
