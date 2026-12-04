@@ -58,7 +58,7 @@ private fun fmtTurnover(yi: Double) = if (yi >= 1) String.format(Locale.US, "%.1
  *  2. 選型態 → 這個方法在哪些股票最有效
  */
 @Composable
-fun PlaybookScreen(initialCode: String?, onOpen: (StockInfo) -> Unit) {
+fun PlaybookScreen(initialCode: String?, onOpen: (StockInfo) -> Unit, initialNextDay: Boolean = false) {
     val ctx = LocalContext.current
     var book by remember { mutableStateOf(PlayBook.cached()) }
     var loading by remember { mutableStateOf(book == null) }
@@ -69,18 +69,32 @@ fun PlaybookScreen(initialCode: String?, onOpen: (StockInfo) -> Unit) {
         }
     }
     var byStock by remember { mutableStateOf(Prefs.bool(ctx, "play_by_stock", true)) }
+    // 0 個股、1 型態、2 明日勝率
+    var mode by remember { mutableStateOf(if (initialNextDay) 2 else Prefs.int(ctx, "play_mode", if (Prefs.bool(ctx, "play_by_stock", true)) 0 else 1)) }
+    LaunchedEffect(initialNextDay) { if (initialNextDay) mode = 2 }
     var code by remember { mutableStateOf(initialCode ?: Prefs.str(ctx, "play_code", "2330")) }
     var method by remember { mutableStateOf(Prefs.str(ctx, "play_method", "donchian")) }
     var notCovered by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(initialCode, book) {
         if (initialCode != null) {
-            if (book?.stockByCode?.containsKey(initialCode) == true) { code = initialCode; byStock = true; notCovered = null; Prefs.setStr(ctx, "play_code", initialCode) }
-            else { byStock = true; notCovered = initialCode }
+            if (initialNextDay) return@LaunchedEffect
+            if (book?.stockByCode?.containsKey(initialCode) == true) { code = initialCode; byStock = true; mode = 0; notCovered = null; Prefs.setStr(ctx, "play_code", initialCode) }
+            else { byStock = true; mode = 0; notCovered = initialCode }
         }
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("這支股票怎麼玩") }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text(if (mode == 2) "明日勝率" else "這支股票怎麼玩") }) }) { padding ->
         val book = book
+        if (mode == 2) {
+            Column(
+                Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ModeRow(mode) { mode = it; Prefs.setInt(ctx, "play_mode", it); if (it < 2) { byStock = it == 0; Prefs.setBool(ctx, "play_by_stock", byStock) } }
+                NextDayPanel(if (initialNextDay) initialCode else null, onOpen)
+            }
+            return@Scaffold
+        }
         if (book == null) {
             if (loading) Text("讀取回測資料中…", Modifier.padding(padding).padding(16.dp))
             else Text("回測資料讀取失敗，請重新安裝最新版。", Modifier.padding(padding).padding(16.dp), color = MaterialTheme.colorScheme.error)
@@ -90,18 +104,13 @@ fun PlaybookScreen(initialCode: String?, onOpen: (StockInfo) -> Unit) {
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SegmentedButton(selected = byStock, onClick = { byStock = true; Prefs.setBool(ctx, "play_by_stock", true) },
-                    shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("🔍 搜尋個股") }
-                SegmentedButton(selected = !byStock, onClick = { byStock = false; Prefs.setBool(ctx, "play_by_stock", false) },
-                    shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("📐 選型態分析") }
-            }
+            ModeRow(mode) { mode = it; Prefs.setInt(ctx, "play_mode", it); if (it < 2) { byStock = it == 0; Prefs.setBool(ctx, "play_by_stock", byStock) } }
             if (byStock) {
                 StockMode(book, code, notCovered, onPick = { code = it; notCovered = null; Prefs.setStr(ctx, "play_code", it) },
-                    onMethod = { method = it; Prefs.setStr(ctx, "play_method", it); byStock = false }, onOpen = onOpen)
+                    onMethod = { method = it; Prefs.setStr(ctx, "play_method", it); byStock = false; mode = 1 }, onOpen = onOpen)
             } else {
                 MethodMode(book, method, onPick = { method = it; Prefs.setStr(ctx, "play_method", it) },
-                    onStock = { code = it; notCovered = null; Prefs.setStr(ctx, "play_code", it); byStock = true })
+                    onStock = { code = it; notCovered = null; Prefs.setStr(ctx, "play_code", it); byStock = true; mode = 0 })
             }
             HorizontalDivider()
             Text(
@@ -110,6 +119,15 @@ fun PlaybookScreen(initialCode: String?, onOpen: (StockInfo) -> Unit) {
                     "過去績效不代表未來，僅供研究，不構成投資建議。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+@Composable
+private fun ModeRow(mode: Int, onMode: (Int) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        listOf("🔍 個股", "📐 型態", "📊 明日勝率").forEachIndexed { i, t ->
+            SegmentedButton(selected = mode == i, onClick = { onMode(i) }, shape = SegmentedButtonDefaults.itemShape(i, 3)) { Text(t) }
         }
     }
 }

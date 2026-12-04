@@ -1,0 +1,77 @@
+name: 明日勝率資料
+
+# 每個交易日收盤後算出每檔「明天收漲／收跌機率」，發布到 Release「nextday-data」的 nextday.json，App 直接下載。
+# 不改動 main，所以不會觸發 APK 建置。
+#  - 平日 16:30、19:30（台北）各跑一次，第二次是 Yahoo 資料晚到時的補跑
+#  - 每月 1 日（或手動勾 rebuild）用 2005 起全部日 K、近 3 年 60 分 K 重估模型 model.json
+on:
+  schedule:
+    - cron: '30 8 * * 1-5'
+    - cron: '30 11 * * 1-5'
+    - cron: '0 19 1 * *'
+  workflow_dispatch:
+    inputs:
+      rebuild:
+        description: '重估模型（約 40 分鐘）'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nextday
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: nextday-data
+      REBUILD: ${{ github.event_name == 'schedule' && github.event.schedule == '0 19 1 * *' || inputs.rebuild == true }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: pip install pandas numpy scipy scikit-learn yfinance
+
+      - name: Ensure release
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --latest=false \
+            --title "明日勝率資料（自動更新）" --notes "App 的「明日勝率」每日資料，由 .github/workflows/nextday.yml 自動產生。不是 App 安裝檔。"
+
+      - name: Get current model
+        run: |
+          mkdir -p backtest/nextday
+          gh release download "$TAG" -p model.json -D /tmp/model --clobber && cp /tmp/model/model.json backtest/nextday/model.json || echo "use repo model"
+
+      - name: Rebuild model
+        if: env.REBUILD == 'true'
+        working-directory: backtest
+        run: |
+          python fetch_shares.py
+          BT_FETCH_START=2005-01-01 python fetch_all.py
+          python fetch_retry.py || true
+          python - <<'PY'
+          import yfinance as yf
+          d = yf.download('^TWII', start='2005-01-01', auto_adjust=False, progress=False)
+          d.columns = d.columns.get_level_values(0); d = d.reset_index()
+          d['date'] = d['Date'].dt.strftime('%Y-%m-%d')
+          d[['date', 'Close']].rename(columns={'Close': 'close'}).to_csv('data/twii.csv', index=False)
+          PY
+          python nextday_build.py
+          python nextday_hourly.py
+          gh release upload "$TAG" nextday/model.json results_nextday/summary.md results_nextday/hourly.md --clobber
+
+      - name: Today
+        working-directory: backtest
+        run: python nextday_today.py nextday/model.json /tmp/out/nextday.json
+
+      - name: Publish
+        run: gh release upload "$TAG" /tmp/out/nextday.json --clobber
