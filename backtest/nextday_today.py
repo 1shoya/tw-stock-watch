@@ -94,8 +94,8 @@ def main():
     model = json.load(open(MODEL, encoding="utf-8"))
     uni = universe()
     prices, twii = fetch_recent(uni)
-    last_day = twii["date"].max()
-    mk = market_frame(twii)
+    # 最新交易日以個股為準（Yahoo 的加權指數偶爾會缺一天，例如 2026-12-03）
+    last_day = prices.groupby("stock_id")["date"].max().mode().iloc[0]
     feats = []
     for code, g in prices.groupby("stock_id"):
         x = stock_features(prep(g))
@@ -105,6 +105,17 @@ def main():
         row["code"] = code
         feats.append(row)
     df = pd.DataFrame(feats).reset_index(drop=True)
+    if len(df) < 500:
+        sys.exit(f"只有 {len(df)} 檔有 {last_day} 的資料，可能資料源異常，不發布")
+    twii = twii[twii["date"] <= last_day]
+    if last_day not in set(twii["date"]):
+        # 指數缺這天：用全部股票依市值（收盤 × 已發行股數）加權的平均漲跌當大盤近似，和加權指數的算法一致
+        shares = json.load(open(os.path.join(HERE, "shares.json")))
+        w = np.array([float(c) * shares.get(k, [None, 0])[1] for k, c in zip(df["code"], df["close"])])
+        proxy = float(np.average(df["r0"].to_numpy(), weights=w)) if w.sum() > 0 else float(df["r0"].median())
+        twii = pd.concat([twii, pd.DataFrame({"date": [last_day], "close": [twii["close"].iloc[-1] * (1 + proxy)]})], ignore_index=True)
+        print(f"加權指數缺 {last_day}，用市值加權平均 {proxy:+.4f} 代替", flush=True)
+    mk = market_frame(twii)
     m = mk[mk["date"] == last_day]
     df["mkt"] = int(m["mkt"].iloc[0]) if len(m) else 0
     df["mktma"] = int(m["mktma"].iloc[0]) if len(m) else 0
