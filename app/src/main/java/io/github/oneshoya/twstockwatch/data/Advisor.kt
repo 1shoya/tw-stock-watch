@@ -3,6 +3,7 @@ package io.github.oneshoya.twstockwatch.data
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.Locale
 
@@ -78,16 +79,19 @@ object Advisor {
         }
     }
 
-    suspend fun evaluate(ctx: Context, s: StockSnapshot): JSONObject {
+    private fun evalPrompt(s: StockSnapshot, forCopy: Boolean): String {
         val held = s.holding != null
         val options = if (held) "可加碼／續抱／續抱但設好停損／建議減碼／建議出場" else "適合買進／可分批布局／等回檔再買／觀望／不建議買進"
         val discipline = if (isEtf(s.stock.code)) "這是 ETF：提醒使用者持續買進、不必刻意等低點。"
-        else "若你判斷偏中長線，請在 note 補一句：長期資金也可以考慮以指數型 ETF 定期定額為核心。"
-        val prompt = """
-            |${contextText(s)}
-            |
-            |請評估${if (held) "已持有的人現在該怎麼做" else "現在適不適合買進"}。$discipline
-            |若使用者寫了賣出規則，判斷時要尊重那些規則。溫度過熱時要提醒追高風險，但不能只因溫度下結論。
+        else "若你判斷偏中長線，請在${if (forCopy) "最後" else " note "}補一句：長期資金也可以考慮以指數型 ETF 定期定額為核心。"
+        val format = if (forCopy) """
+            |請用條列回答以下項目：
+            |1. 結論（從 $options 選一個）、信心（高/中/低）、操作週期（短線/波段/中長線）
+            |2. 建議買進區間、停損價、目標價，並算出報酬／風險比
+            |3. 技術面判讀、消息與籌碼面判讀
+            |4. 支持理由（最多 4 點）、風險（最多 4 點）
+            |5. 什麼情況結論會改變、其他提醒
+        """.trimMargin() else """
             |回傳 JSON：
             |{"verdict":"從 $options 選一個","confidence":"高/中/低","horizon":"短線/波段/中長線",
             | "buy_low":數字或null,"buy_high":數字或null,"stop":數字,"target":數字,
@@ -95,6 +99,31 @@ object Advisor {
             | "reasons":["支持理由，最多 4 點"],"risks":["風險，最多 4 點"],
             | "change_if":"什麼情況結論會改變","note":"其他提醒"}
         """.trimMargin()
+        return """
+            |${contextText(s)}
+            |
+            |請評估${if (held) "已持有的人現在該怎麼做" else "現在適不適合買進"}。$discipline
+            |若使用者寫了賣出規則，判斷時要尊重那些規則。溫度過熱時要提醒追高風險，但不能只因溫度下結論。
+            |
+        """.trimMargin() + format
+    }
+
+    /** 給外部 AI（例如 Muse）用的完整提示詞：角色設定＋資料＋任務，複製貼上即可，不用 App 的額度 */
+    fun copyPrompt(s: StockSnapshot): String =
+        "【角色】$AI_BASE_SYSTEM\n\n【資料截至 ${now()}】\n" + evalPrompt(s, forCopy = true)
+
+    private fun now() = LocalDateTime.now(TAIPEI).withNano(0).toString().replace('T', ' ')
+
+    /** 今天（台北時間）已經做過、且持有狀態相同的評估；有的話就不必再花額度 */
+    fun todayEval(ctx: Context, s: StockSnapshot): JSONObject? = lastEval(ctx, s.stock.code)?.takeIf {
+        it.optString("time").startsWith(LocalDate.now(TAIPEI).toString()) && it.optBoolean("held") == (s.holding != null)
+    }
+
+    /** force = false 時，同一檔股票同一天只會真的呼叫 AI 一次 */
+    suspend fun evaluate(ctx: Context, s: StockSnapshot, force: Boolean = false): JSONObject {
+        if (!force) todayEval(ctx, s)?.let { return it }
+        val held = s.holding != null
+        val prompt = evalPrompt(s, forCopy = false)
         val o = Ai.askJson(ctx, AI_BASE_SYSTEM, prompt)
         val target = o.optDouble("target", Double.NaN)
         val stop = o.optDouble("stop", Double.NaN)
@@ -102,7 +131,7 @@ object Advisor {
         if (!target.isNaN() && !stop.isNaN() && entry != null && entry > stop) {
             o.put("rr", (target - entry) / (entry - stop))
         }
-        o.put("time", LocalDateTime.now(TAIPEI).withNano(0).toString().replace('T', ' '))
+        o.put("time", now())
         o.put("held", held)
         evals(ctx).put(s.stock.code, o)
         return o

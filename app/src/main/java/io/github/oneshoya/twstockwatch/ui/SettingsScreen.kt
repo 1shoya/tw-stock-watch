@@ -113,6 +113,14 @@ private fun AiSettingsCard() {
             model, { model = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             label = { Text("模型（留空用預設 ${if (provider == "claude") Ai.DEFAULT_CLAUDE_MODEL else Ai.DEFAULT_GEMINI_MODEL}）") },
         )
+        if (provider == "gemini") {
+            Text("額度常用完？免費的 Flash 每天次數很少，Flash-Lite 比較省、次數也較多（分析會稍微簡略）。也可以在各分析按「複製提示詞」貼到 Muse 問，完全不用 App 額度。",
+                style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = model.isBlank() || model == Ai.DEFAULT_GEMINI_MODEL, onClick = { model = ""; Prefs.setStr(ctx, "ai_model", ""); msg = "已改用 Flash" }, label = { Text("Flash（預設）") })
+                FilterChip(selected = model == Ai.LITE_GEMINI_MODEL, onClick = { model = Ai.LITE_GEMINI_MODEL; Prefs.setStr(ctx, "ai_model", model); msg = "已改用 Flash-Lite" }, label = { Text("Flash-Lite（省額度）") })
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 if (keyInput.isNotBlank()) SecureStore.put(ctx, keyName, keyInput)

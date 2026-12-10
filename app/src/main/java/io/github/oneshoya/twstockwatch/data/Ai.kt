@@ -14,6 +14,8 @@ data class ChatMsg(val fromUser: Boolean, val text: String)
  */
 object Ai {
     const val DEFAULT_GEMINI_MODEL = "gemini-flash-latest"
+    /** 較省額度的 Gemini 模型，設定頁可一鍵切換 */
+    const val LITE_GEMINI_MODEL = "gemini-flash-lite-latest"
     const val DEFAULT_CLAUDE_MODEL = "claude-haiku-5-5"
 
     fun isConfigured(ctx: Context): Boolean = keyFor(ctx) != null
@@ -30,7 +32,7 @@ object Ai {
     suspend fun chat(ctx: Context, system: String, messages: List<ChatMsg>, webSearch: Boolean = false): String {
         val key = keyFor(ctx) ?: throw AiException("還沒設定 AI 金鑰，請到「設定 → AI」填入。")
         val limit = Prefs.int(ctx, "ai_daily_limit", 0)
-        if (limit > 0 && Prefs.aiCallsToday(ctx) >= limit) throw AiException("今天的 AI 用量已達你設定的上限（$limit 次）。")
+        if (limit > 0 && Prefs.aiCallsToday(ctx) >= limit) throw AiException("今天的 AI 用量已達你設定的上限（$limit 次）。可以按「複製提示詞」貼到 Muse 問。")
         try {
             val out = if (Prefs.aiProvider(ctx) == "claude") claude(ctx, key, system, messages, webSearch)
             else gemini(ctx, key, system, messages, webSearch)
@@ -39,7 +41,7 @@ object Ai {
         } catch (e: HttpError) {
             if (e.code == 429) {
                 Prefs.countAiCall(ctx, rateLimited = true)
-                throw AiException("AI 額度暫時用完（429）。免費額度有每分鐘與每日上限，請稍後再試，或換用較小的模型。")
+                throw AiException("AI 額度暫時用完（429）。免費額度有每分鐘與每日上限，請稍後再試、到設定改用 Flash-Lite，或按「複製提示詞」貼到 Muse 問。")
             }
             if (e.code == 400 || e.code == 401 || e.code == 403) {
                 throw AiException("AI 金鑰或模型名稱有誤（HTTP ${e.code}）：" + errorMessage(e.body))

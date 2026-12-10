@@ -209,14 +209,25 @@ fun EvaluationCard(s: StockSnapshot) {
                 TextButton(onClick = { job?.cancel(); running = false }) { Text("取消") }
             }
         } else {
-            Button(onClick = {
+            // 同一檔股票今天已分析過：直接顯示上次結果，要重跑得明確按「重新分析」
+            val doneToday = result != null && Advisor.todayEval(ctx, s) != null
+            val run = { force: Boolean ->
                 error = null
                 running = true
                 job = scope.launch {
-                    try { result = Advisor.evaluate(ctx, s) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = e.message }
+                    try { result = Advisor.evaluate(ctx, s, force) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = e.message }
                     running = false
                 }
-            }, enabled = s.candles.isNotEmpty()) { Text("AI 分析並評估") }
+            }
+            if (doneToday) {
+                Text("今天已經分析過，下面是今天的結果（不另用額度）。", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { run(true) }, enabled = s.candles.isNotEmpty()) { Text("重新分析（會再用一次額度）") }
+            } else {
+                Button(onClick = { run(false) }, enabled = s.candles.isNotEmpty()) { Text("AI 分析並評估") }
+            }
+            OutlinedButton(onClick = { copyPromptToClipboard(ctx, Advisor.copyPrompt(s)) }, enabled = s.candles.isNotEmpty()) {
+                Text("複製提示詞（貼到 Muse，不用 App 額度）")
+            }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         result?.let { EvaluationView(it) }
