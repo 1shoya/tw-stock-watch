@@ -62,7 +62,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.3.${{ github.run_number }}
-          name: 台股觀測站 0.3.${{ github.run_number }}
+          name: 漲起乃 0.3.${{ github.run_number }}
           make_latest: true
           files: out/TwStockWatch.apk
           body: |

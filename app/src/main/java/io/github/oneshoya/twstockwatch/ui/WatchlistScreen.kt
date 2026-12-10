@@ -97,7 +97,7 @@ fun WatchlistScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("台股觀測站") },
+                title = { Text("漲起乃") },
                 actions = {
                     IconButton(onClick = { refreshKey++ }) { Icon(Icons.Filled.Refresh, contentDescription = "重新整理") }
                     IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "設定") }

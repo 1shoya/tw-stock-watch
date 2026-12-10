@@ -65,7 +65,7 @@ object Backup {
         val bytes = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
             ?: throw IllegalStateException("無法讀取檔案")
         val m = MAGIC.toByteArray()
-        if (bytes.size < m.size + 28 || !bytes.copyOfRange(0, m.size).contentEquals(m)) throw IllegalStateException("這不是台股觀測站的備份檔")
+        if (bytes.size < m.size + 28 || !bytes.copyOfRange(0, m.size).contentEquals(m)) throw IllegalStateException("這不是漲起乃的備份檔")
         val salt = bytes.copyOfRange(m.size, m.size + 16)
         val iv = bytes.copyOfRange(m.size + 16, m.size + 28)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
