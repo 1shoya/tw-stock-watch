@@ -216,7 +216,8 @@ object Radar {
         .put("pats", JSONArray().apply {
             x.patterns.forEach { p ->
                 put(JSONObject().put("type", p.type).put("name", p.name).put("status", p.status).put("dir", p.dir)
-                    .put("pivot", p.pivot).put("target", p.target).put("note", p.note))
+                    .put("pivot", p.pivot).put("target", p.target).put("note", p.note)
+                    .put("stop", if (p.stop.isNaN()) JSONObject.NULL else p.stop).put("next", p.next))
             }
         })
 
@@ -232,7 +233,8 @@ object Radar {
             d(o, "fromHi"), d(o, "toPivot"), d(o, "r21"), o.optDouble("val20"), o.optBoolean("bo"), o.optBoolean("pb"), o.optBoolean("ct"),
             (0 until pats.length()).map {
                 val p = pats.getJSONObject(it)
-                Pattern(p.getString("type"), p.optString("name"), p.optString("status"), p.optInt("dir"), p.optDouble("pivot"), p.optDouble("target"), p.optString("note"))
+                Pattern(p.getString("type"), p.optString("name"), p.optString("status"), p.optInt("dir"), p.optDouble("pivot"), p.optDouble("target"), p.optString("note"),
+                    stop = p.optDouble("stop", Double.NaN), next = p.optString("next"))
             },
         )
     }

@@ -43,3 +43,15 @@ python backtest/nextday_today.py    # 抓近一年日 K 與近 5 天 60 分 K，
 - 「漲」＝隔天還原權息收盤 > 今天收盤；排行榜只放近 20 日均成交值 ≥ 3,000 萬，預設排除今天漲停（看空排除跌停）
 - 60 分 K 只有近 3 年，驗證沒有穩定改善就只當參考，見 [results_nextday/hourly.md](results_nextday/hourly.md)
 - `.github/workflows/nextday.yml` 平日 16:30、19:30（台北）跑 `nextday_today.py`，結果放在 Release `nextday-data`，App 直接下載；每月 1 日重估模型
+
+## 型態雷達驗證（關鍵價、目標價、停損停利、有效期）
+
+```bash
+BT_SET=all python backtest/pattern_check.py   # 約 15 分鐘（4 核）→ results_patterns/rows.pkl
+python backtest/pattern_report.py             # → results_patterns/summary.md、app.json
+```
+
+- W底、杯柄、三角收斂（向上）、M頭（做空，價格取倒數套用 W 底判斷）在收盤第一次突破關鍵價時的：目標價達成率、達成天數、突破後回測關鍵價、達標後的續漲／回落
+- 停利（高度×0.3／0.5／0.72／1／不設）× 停損（型態／關鍵價-3%／-8%／-15%）× 最長持有（10～120 日）共 100 組，2007～2016 挑、2017 起樣本外驗證
+- App `Patterns.kt` 的 `PATTERN_STATS`（有效期＝前段達標天數的 90% 分位）與「接下來」說明取自 app.json
+- 結果見 [results_patterns/summary.md](results_patterns/summary.md)

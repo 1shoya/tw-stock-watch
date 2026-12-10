@@ -18,6 +18,10 @@ data class Pattern(
     val target: Double,
     val note: String,
     val lines: List<Seg> = emptyList(),
+    /** 停損價（跌破就出場；空方型態為漲破），算法與 backtest/strategies.py 相同 */
+    val stop: Double = Double.NaN,
+    /** 突破或達標之後，歷史上接下來常見的走勢（回測統計） */
+    val next: String = "",
 )
 
 data class TemplateItem(val label: String, val ok: Boolean?)
@@ -44,6 +48,24 @@ data class RadarResult(
     val ttFull get() = template.size == 8 && template.all { it.ok == true }
 }
 
+/**
+ * 回測統計（backtest/pattern_check.py、results_patterns/summary.md）：2007～2026 全上市櫃，
+ * 收盤第一次突破關鍵價、隔天開盤進場。hit＝停損前碰到目標的比例；validDays＝達標案例的 90% 在幾個交易日內達成（前段 2007～2016 算出），
+ * 超過就當作型態失效；throwback＝突破後 20 日內回測關鍵價；ext20／back20／back60＝達標後 20 日內再多走 10%、20／60 日內回到關鍵價；
+ * lateWin＝目標已達成才進場、持有 20 日的勝率。
+ */
+data class PatternStat(
+    val samples: Int, val hit: Double, val medianDays: Int, val validDays: Int, val throwback: Double,
+    val ext20: Double, val back20: Double, val back60: Double, val lateWin: Double,
+)
+
+val PATTERN_STATS = mapOf(
+    "dbot" to PatternStat(33986, 0.67, 14, 80, 0.82, 0.50, 0.29, 0.50, 0.43),
+    "dtop" to PatternStat(35527, 0.54, 28, 111, 0.83, 0.41, 0.18, 0.42, 0.40),
+    "cup" to PatternStat(6409, 0.41, 22, 86, 0.82, 0.50, 0.11, 0.27, 0.45),
+    "tri" to PatternStat(41673, 0.42, 18, 69, 0.84, 0.38, 0.20, 0.39, 0.41),
+)
+
 val PATTERN_TYPES = listOf(
     "cup" to "杯柄", "asc" to "上升三角", "desc" to "下降三角", "sym" to "對稱三角", "dbot" to "W底", "dtop" to "M頭",
 )
@@ -55,6 +77,43 @@ val PATTERN_TYPES = listOf(
 object Patterns {
     private fun f2(v: Double) = String.format(Locale.US, "%.2f", v)
     private fun pct(v: Double) = String.format(Locale.US, "%.0f%%", v * 100)
+
+    const val REACHED = "已達目標"
+
+    fun stat(type: String): PatternStat? = PATTERN_STATS[if (type in listOf("asc", "sym", "desc")) "tri" else type]
+
+    /**
+     * 突破或達標之後「接下來」的說明，數字來自回測統計。
+     * up：多方型態（向上突破）為 true，M 頭這類空方型態為 false。
+     */
+    fun nextText(type: String, status: String, up: Boolean, pivot: Double, stop: Double): String {
+        val s = stat(type) ?: return ""
+        val brk = if (up) "站上" else "跌破"
+        val back = if (up) "跌回" else "漲回"
+        val more = if (up) "再多漲" else "再多跌"
+        val stopTxt = if (stop.isNaN()) "" else "，收盤${if (up) "跌破" else "漲過"}停損 ${f2(stop)} 就出場"
+        return when (status) {
+            REACHED -> "接下來：歷史上達標後 20 日內${more} 10% 的有 ${pct(s.ext20)}，但 ${pct(s.back20)} 會在 20 日內${back}關鍵價 ${f2(pivot)}（60 日內 ${pct(s.back60)}）；" +
+                "目標已達成才追進，20 日勝率只有 ${pct(s.lateWin)}。已持有可分批停利，或把停損移到關鍵價。"
+            "向上突破", "向下跌破" -> "接下來：歷史 ${s.samples} 次中，${pct(s.throwback)} 會在 20 日內回測關鍵價 ${f2(pivot)}，守住再看目標$stopTxt；" +
+                "停損前達標 ${pct(s.hit)}，一半在 ${s.medianDays} 日內，90% 在 ${s.validDays} 日內，超過 ${s.validDays} 日還沒達標就視為失效。"
+            else -> "還沒成立：收盤${brk}關鍵價 ${f2(pivot)} 才算突破。歷史上突破後停損前達標 ${pct(s.hit)}（中位數 ${s.medianDays} 日）。"
+        }
+    }
+
+    /**
+     * 突破（跌破）之後，第一根最高價碰到目標（向下則最低價碰到目標）的位置；還沒碰到就是 null。
+     * 用來標出「目標價已經達成、型態已經走完」，避免股價早就漲過頭了還秀舊目標。
+     */
+    fun targetHit(c: List<Candle>, from: Int, target: Double, up: Boolean): Int? =
+        (maxOf(0, from) until c.size).firstOrNull { if (up) c[it].high >= target else c[it].low <= target }
+
+    private fun reachedNote(c: List<Candle>, from: Int, hit: Int, target: Double, up: Boolean): String {
+        val last = c[c.size - 1].close
+        val beyond = if (up) last / target - 1 else 1 - last / target
+        return "⚠️ 目標 ${f2(target)} 已在 ${c[hit].date.monthValue}/${c[hit].date.dayOfMonth} 達成（${if (up) "突破" else "跌破"}後第 ${hit - from} 日），" +
+            "型態已經走完，目前收盤${if (beyond >= 0) "已${if (up) "超過" else "低於"}目標 ${pct(beyond)}" else "從目標回落 ${pct(-beyond)}"}，這個目標價不再適用。"
+    }
 
     fun swingHighs(c: List<Candle>, k: Int, from: Int = 0): List<Int> =
         (maxOf(from, k) until c.size - k).filter { i -> (i - k..i + k).all { j -> c[j].high <= c[i].high } && (i - k until i).all { c[it].high < c[i].high } }
@@ -113,10 +172,14 @@ object Patterns {
             if (!broke && last < hl) continue
             // StockCharts 量幅：右杯緣到杯底的距離，從突破點往上加
             val target = hr + (hr - lb)
+            val stop = hl * 0.99
+            val status = if (broke) "向上突破" else "柄部整理中"
             return Pattern(
-                "cup", "杯柄", if (broke) "向上突破" else "柄部整理中", if (broke) 1 else 0, hr, target,
-                "杯深 ${pct(depth)}${if (depth > 0.33) "（偏深）" else ""}、杯長 $len 日、柄部 $handleLen 日回檔 ${pct(drop)}；目標價＝突破價＋杯深",
+                "cup", "杯柄", status, if (broke) 1 else 0, hr, target,
+                "杯深 ${pct(depth)}${if (depth > 0.33) "（偏深）" else ""}、杯長 $len 日、柄部 $handleLen 日回檔 ${pct(drop)}；目標價＝突破價＋杯深，" +
+                    "保守目標 ${f2(hr + (hr - lb) * 0.61)}；停損＝柄部低點下 1%",
                 listOf(Seg(i, hi, n - 1, hr, SegKind.KEY), Seg(r, target, n - 1, target, SegKind.TARGET)),
+                stop, nextText("cup", status, true, hr, stop),
             )
         }
         return null
@@ -181,12 +244,27 @@ object Patterns {
                 else -> null
             }
             val conservative = rate?.let { if (target < u1) l1 - h * it else u1 + h * it }
+            // 突破日＝最後一段連續收在線外的第一根（整理期間偶爾刺出線外不算），從那天起檢查是否已碰到目標
+            fun outside(i: Int) = if (dir > 0) c[i].close > su * i + bu else c[i].close < sl * i + bl
+            val cross = if (dir == 0) null else {
+                var i = n - 1
+                while (i - 1 >= s && outside(i - 1)) i--
+                i
+            }
+            val hit = cross?.let { targetHit(c, it, target, dir > 0) }
+            val fin = if (hit != null) REACHED else status
+            // 停損：向上突破跌破支撐線、向下跌破漲回壓力線（再 1%）
+            val stop = if (dir < 0 || dir == 0 && type == "desc") u1 * 1.01 else l1 * 0.99
             return Pattern(
-                type, name, status, dir, u1, target,
+                type, name, fin, dir, u1, target,
+                (if (cross != null && hit != null) reachedNote(c, cross, hit, target, dir > 0) else "") +
                 "壓力線斜率 ${String.format(Locale.US, "%+.2f", pu)}%/日、支撐線斜率 ${String.format(Locale.US, "%+.2f", pl)}%/日，" +
                     "碰壓力線 $tu 次、支撐線 $tl 次，支撐線目前在 ${f2(l1)}；目標價為型態高度等幅推算" +
                     (conservative?.let { "，保守目標 ${f2(it)}" } ?: ""),
                 listOf(Seg(s, u0, n - 1, u1, SegKind.UPPER), Seg(s, l0, n - 1, l1, SegKind.LOWER), Seg(n - 10, target, n - 1, target, SegKind.TARGET)),
+                stop,
+                // 回測只驗證過向上突破，向下跌破不給統計數字
+                if (dir < 0) "接下來：向下跌破，多方先避開；收盤站回壓力線 ${f2(u1)} 之上才算失敗跌破。" else nextText(type, fin, true, u1, stop),
             )
         }
         return null
@@ -226,22 +304,34 @@ object Patterns {
                 val crossIdx = after.firstOrNull { if (bottom) c[it].close > neck else c[it].close < neck }
                 val last = c[n - 1].close
                 val target = if (bottom) neck + height else neck - height
-                val status: String
+                var status: String
                 val dir: Int
+                var head = ""
+                val valid = stat(if (bottom) "dbot" else "dtop")?.validDays ?: 60
                 if (crossIdx != null) {
-                    if (n - 1 - crossIdx > 25) continue // 突破太久了，型態已經走完
+                    // 有效期：歷史上 90% 的達標在 valid 日內完成，超過還沒達標就當作失效
+                    if (n - 1 - crossIdx > valid) continue
                     if (bottom && last < neck * 0.97) continue
                     if (!bottom && last > neck * 1.03) continue
                     status = if (bottom) "向上突破" else "向下跌破"; dir = if (bottom) 1 else -1
+                    val hit = targetHit(c, crossIdx, target, bottom)
+                    // 達標超過 20 日，型態已經走完，不再顯示（讓位給新的型態）
+                    if (hit != null && n - 1 - hit > 20) continue
+                    hit?.let { hit ->
+                        status = REACHED
+                        head = reachedNote(c, crossIdx, hit, target, bottom)
+                    }
                 } else {
                     if (n - 1 - b > 40) continue
                     status = if (bottom) "打底中" else "做頭中"; dir = if (bottom) 0 else -1
                 }
+                val stop = if (bottom) extreme * 0.99 else extreme * 1.01
                 return Pattern(
                     if (bottom) "dbot" else "dtop", if (bottom) "W底" else "M頭", status, dir, neck, target,
-                    "兩個${if (bottom) "底" else "頭"}相距 $gap 日、差距 ${String.format(Locale.US, "%.1f", diff * 100)}%、${if (bottom) "反彈" else "回檔"} ${pct(height / extreme)}；" +
-                        "目標價為頸線加減型態高度，保守目標 ${f2(if (bottom) neck + height * 0.72 else neck - height * 0.55)}",
+                    head + "兩個${if (bottom) "底" else "頭"}相距 $gap 日、差距 ${String.format(Locale.US, "%.1f", diff * 100)}%、${if (bottom) "反彈" else "回檔"} ${pct(height / extreme)}；" +
+                        "目標價為頸線加減型態高度，保守目標 ${f2(if (bottom) neck + height * 0.72 else neck - height * 0.55)}；停損＝${if (bottom) "較低的底下 1%" else "較高的頭上 1%"}",
                     listOf(Seg(a, neck, n - 1, neck, SegKind.KEY), Seg(a, p(a), b, p(b), SegKind.LOWER), Seg(maxOf(b, n - 15), target, n - 1, target, SegKind.TARGET)),
+                    stop, nextText(if (bottom) "dbot" else "dtop", status, bottom, neck, stop),
                 )
             }
         }

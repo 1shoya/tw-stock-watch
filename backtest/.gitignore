@@ -6,3 +6,4 @@ results_all/raw.pkl
 results_all/report.json
 results_all/by_stock.csv
 nextday/nextday.json
+results_patterns/rows.pkl
