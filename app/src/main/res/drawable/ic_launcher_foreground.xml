@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 原創圖示「漲起乃」：三根由低到高的白色柱、金色上漲箭頭與一顆閃光 -->
+<!-- 原創圖示「漲起乃」：圓形紅底、三根由低到高的白色柱、金色上漲箭頭與一顆閃光。
+     圓形畫在前景、背景透明，不論桌面用哪種遮罩都顯示成圓的。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.55" android:pathData="M33,64h9v14h-9z" />
-    <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.75" android:pathData="M47,54h9v24h-9z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M61,44h9v34h-9z" />
-    <path android:strokeColor="#FFFFD54F" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M32,56L50,42L60,48L72,36" />
-    <path android:fillColor="#FFFFD54F" android:pathData="M64,30H79V45Z" />
-    <path android:fillColor="#FFFFF59D" android:pathData="M40,28l2,5l5,2l-5,2l-2,5l-2,-5l-5,-2l5,-2z" />
+    <path android:fillColor="#FFE53935" android:pathData="M54,54m-35,0a35,35 0,1 1,70 0a35,35 0,1 1,-70 0" />
+    <group android:scaleX="0.82" android:scaleY="0.82" android:pivotX="54" android:pivotY="54">
+        <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.55" android:pathData="M33,64h9v14h-9z" />
+        <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.75" android:pathData="M47,54h9v24h-9z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M61,44h9v34h-9z" />
+        <path android:strokeColor="#FFFFD54F" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M32,56L50,42L60,48L72,36" />
+        <path android:fillColor="#FFFFD54F" android:pathData="M64,30H79V45Z" />
+        <path android:fillColor="#FFFFF59D" android:pathData="M40,28l2,5l5,2l-5,2l-2,5l-2,-5l-5,-2l5,-2z" />
+    </group>
 </vector>
