@@ -75,7 +75,7 @@ fun BackgroundSettings(simple: Boolean) {
         OutlinedButton(onClick = {
             runCatching { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }) { Text("開啟電池最佳化設定") }
-        Text("提醒延遲或收不到時，把「台股觀測站」設成不最佳化。vivo／小米等手機另需開啟自啟動、背景執行。", style = MaterialTheme.typography.bodySmall)
+        Text("提醒延遲或收不到時，把「漲起乃」設成不最佳化。vivo／小米等手機另需開啟自啟動、背景執行。", style = MaterialTheme.typography.bodySmall)
     }
     SectionCard("④ 買賣提醒") {
         ChoiceRow("持股異動門檻", "move_pct", 3, listOf(2 to "±2%", 3 to "±3%", 5 to "±5%", 7 to "±7%"))

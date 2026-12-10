@@ -60,7 +60,7 @@ fun SettingsScreen(simple: Boolean, onSimpleChange: (Boolean) -> Unit, extra: @C
             if (!simple) DataSourceCard()
             extra()
             SectionCard("關於") {
-                Text("台股觀測站 ${BuildConfigInfo.versionName(ctx)}，原創開源程式。不使用廣告或追蹤 SDK，資料只存在手機裡。")
+                Text("漲起乃 ${BuildConfigInfo.versionName(ctx)}，原創開源程式。不使用廣告或追蹤 SDK，資料只存在手機裡。")
                 Text("AI 分析時，相關資料會送到你自己設定的 AI 供應商（Google 或 Anthropic）。", style = MaterialTheme.typography.bodySmall)
                 Text("本 App 只整理公開資訊，不構成投資建議。", style = MaterialTheme.typography.bodySmall)
             }
