@@ -56,6 +56,22 @@ object Patterns {
     private fun f2(v: Double) = String.format(Locale.US, "%.2f", v)
     private fun pct(v: Double) = String.format(Locale.US, "%.0f%%", v * 100)
 
+    const val REACHED = "已達目標"
+
+    /**
+     * 突破（跌破）之後，第一根最高價碰到目標（向下則最低價碰到目標）的位置；還沒碰到就是 null。
+     * 用來標出「目標價已經達成、型態已經走完」，避免股價早就漲過頭了還秀舊目標。
+     */
+    fun targetHit(c: List<Candle>, from: Int, target: Double, up: Boolean): Int? =
+        (maxOf(0, from) until c.size).firstOrNull { if (up) c[it].high >= target else c[it].low <= target }
+
+    private fun reachedNote(c: List<Candle>, from: Int, hit: Int, target: Double, up: Boolean): String {
+        val last = c[c.size - 1].close
+        val beyond = if (up) last / target - 1 else 1 - last / target
+        return "⚠️ 目標 ${f2(target)} 已在 ${c[hit].date.monthValue}/${c[hit].date.dayOfMonth} 達成（${if (up) "突破" else "跌破"}後第 ${hit - from} 日），" +
+            "型態已經走完，目前收盤${if (beyond >= 0) "已${if (up) "超過" else "低於"}目標 ${pct(beyond)}" else "從目標回落 ${pct(-beyond)}"}，這個目標價不再適用。"
+    }
+
     fun swingHighs(c: List<Candle>, k: Int, from: Int = 0): List<Int> =
         (maxOf(from, k) until c.size - k).filter { i -> (i - k..i + k).all { j -> c[j].high <= c[i].high } && (i - k until i).all { c[it].high < c[i].high } }
 
@@ -181,8 +197,17 @@ object Patterns {
                 else -> null
             }
             val conservative = rate?.let { if (target < u1) l1 - h * it else u1 + h * it }
+            // 突破日＝最後一段連續收在線外的第一根（整理期間偶爾刺出線外不算），從那天起檢查是否已碰到目標
+            fun outside(i: Int) = if (dir > 0) c[i].close > su * i + bu else c[i].close < sl * i + bl
+            val cross = if (dir == 0) null else {
+                var i = n - 1
+                while (i - 1 >= s && outside(i - 1)) i--
+                i
+            }
+            val hit = cross?.let { targetHit(c, it, target, dir > 0) }
             return Pattern(
-                type, name, status, dir, u1, target,
+                type, name, if (hit != null) REACHED else status, dir, u1, target,
+                (if (cross != null && hit != null) reachedNote(c, cross, hit, target, dir > 0) else "") +
                 "壓力線斜率 ${String.format(Locale.US, "%+.2f", pu)}%/日、支撐線斜率 ${String.format(Locale.US, "%+.2f", pl)}%/日，" +
                     "碰壓力線 $tu 次、支撐線 $tl 次，支撐線目前在 ${f2(l1)}；目標價為型態高度等幅推算" +
                     (conservative?.let { "，保守目標 ${f2(it)}" } ?: ""),
@@ -226,20 +251,25 @@ object Patterns {
                 val crossIdx = after.firstOrNull { if (bottom) c[it].close > neck else c[it].close < neck }
                 val last = c[n - 1].close
                 val target = if (bottom) neck + height else neck - height
-                val status: String
+                var status: String
                 val dir: Int
+                var head = ""
                 if (crossIdx != null) {
                     if (n - 1 - crossIdx > 25) continue // 突破太久了，型態已經走完
                     if (bottom && last < neck * 0.97) continue
                     if (!bottom && last > neck * 1.03) continue
                     status = if (bottom) "向上突破" else "向下跌破"; dir = if (bottom) 1 else -1
+                    targetHit(c, crossIdx, target, bottom)?.let { hit ->
+                        status = REACHED
+                        head = reachedNote(c, crossIdx, hit, target, bottom)
+                    }
                 } else {
                     if (n - 1 - b > 40) continue
                     status = if (bottom) "打底中" else "做頭中"; dir = if (bottom) 0 else -1
                 }
                 return Pattern(
                     if (bottom) "dbot" else "dtop", if (bottom) "W底" else "M頭", status, dir, neck, target,
-                    "兩個${if (bottom) "底" else "頭"}相距 $gap 日、差距 ${String.format(Locale.US, "%.1f", diff * 100)}%、${if (bottom) "反彈" else "回檔"} ${pct(height / extreme)}；" +
+                    head + "兩個${if (bottom) "底" else "頭"}相距 $gap 日、差距 ${String.format(Locale.US, "%.1f", diff * 100)}%、${if (bottom) "反彈" else "回檔"} ${pct(height / extreme)}；" +
                         "目標價為頸線加減型態高度，保守目標 ${f2(if (bottom) neck + height * 0.72 else neck - height * 0.55)}",
                     listOf(Seg(a, neck, n - 1, neck, SegKind.KEY), Seg(a, p(a), b, p(b), SegKind.LOWER), Seg(maxOf(b, n - 15), target, n - 1, target, SegKind.TARGET)),
                 )

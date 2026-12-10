@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import io.github.oneshoya.twstockwatch.data.Market
 import io.github.oneshoya.twstockwatch.data.PATTERN_TYPES
 import io.github.oneshoya.twstockwatch.data.Pattern
+import io.github.oneshoya.twstockwatch.data.Patterns
 import io.github.oneshoya.twstockwatch.data.Radar
 import io.github.oneshoya.twstockwatch.data.RadarResult
 import io.github.oneshoya.twstockwatch.data.ScanResult
@@ -56,6 +57,7 @@ import java.util.Locale
 private fun f1(v: Double?) = if (v == null) "—" else String.format(Locale.US, "%.1f", v)
 
 fun patternColor(p: Pattern): Color = when {
+    p.status == Patterns.REACHED -> Color(0xFF8A8A8A)
     p.status == "向上突破" -> UpColor
     p.dir < 0 -> DownColor
     else -> Color(0xFFB8730A)
@@ -109,7 +111,7 @@ fun RadarCard(
         r.patterns.forEach { p ->
             Column {
                 PatternPill(p)
-                Text("關鍵價 ${fmtPrice(p.pivot)}　目標價 ${fmtPrice(p.target)}", fontWeight = FontWeight.SemiBold)
+                Text("關鍵價 ${fmtPrice(p.pivot)}　目標價 ${fmtPrice(p.target)}${if (p.status == Patterns.REACHED) "（已達成）" else ""}", fontWeight = FontWeight.SemiBold)
                 Text(p.note, style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -219,7 +221,7 @@ private fun PatternList(rows: List<RadarResult>, onOpen: (RadarResult) -> Unit) 
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("" to "全部狀態", "up" to "向上突破", "forming" to "整理中", "down" to "偏空／跌破").forEach { (k, label) ->
+                listOf("" to "全部狀態", "up" to "向上突破", "forming" to "整理中", "down" to "偏空／跌破", "done" to "已達目標").forEach { (k, label) ->
                     FilterChip(selected = status == k, onClick = { status = k }, label = { Text(label) })
                 }
             }
@@ -236,6 +238,7 @@ private fun PatternList(rows: List<RadarResult>, onOpen: (RadarResult) -> Unit) 
 }
 
 private fun statusGroup(p: Pattern) = when {
+    p.status == Patterns.REACHED -> "done"
     p.status == "向上突破" -> "up"
     p.status == "向下跌破" || p.dir < 0 -> "down"
     else -> "forming"
@@ -256,7 +259,7 @@ private fun RadarRow(r: RadarResult, type: String?, onOpen: (RadarResult) -> Uni
             r.patterns.filter { type == null || it.type == type || type in listOf("bo", "pb", "ct") }.forEach { p ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PatternPill(p)
-                    Text("關鍵 ${fmtPrice(p.pivot)} → 目標 ${fmtPrice(p.target)}", style = MaterialTheme.typography.labelMedium)
+                    Text("關鍵 ${fmtPrice(p.pivot)} → 目標 ${fmtPrice(p.target)}${if (p.status == Patterns.REACHED) "（已達成）" else ""}", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
