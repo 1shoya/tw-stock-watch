@@ -112,7 +112,9 @@ fun RadarCard(
             Column {
                 PatternPill(p)
                 Text("關鍵價 ${fmtPrice(p.pivot)}　目標價 ${fmtPrice(p.target)}${if (p.status == Patterns.REACHED) "（已達成）" else ""}", fontWeight = FontWeight.SemiBold)
+                if (!p.stop.isNaN()) Text("停損 ${fmtPrice(p.stop)}　停利 ${fmtPrice(p.target)}", style = MaterialTheme.typography.bodyMedium)
                 Text(p.note, style = MaterialTheme.typography.bodySmall)
+                if (p.next.isNotBlank()) Text(p.next, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
             }
         }
         if (r.patterns.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -127,7 +129,7 @@ fun RadarCard(
                     style = MaterialTheme.typography.bodySmall)
             }
         }
-        Text("規則參考 O'Neil 杯柄、Bulkowski 型態統計、Minervini 趨勢樣板與 VCP；保守目標用 Bulkowski 統計的達成比例。型態由程式辨識，屬簡化判斷，請對照圖上的輔助線自行確認。", style = MaterialTheme.typography.bodySmall,
+        Text("規則參考 O'Neil 杯柄、Bulkowski 型態統計、Minervini 趨勢樣板與 VCP；保守目標用 Bulkowski 統計的達成比例；「接下來」的機率來自 2007 年起全上市櫃回測，型態達標率約 4～7 成，不是保證。型態由程式辨識，屬簡化判斷，請對照圖上的輔助線自行確認。", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

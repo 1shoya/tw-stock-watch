@@ -28,6 +28,7 @@ class Plan:
     exit_sig: np.ndarray
     max_hold: int
     group: str = "型態"
+    pivot: np.ndarray = None  # 關鍵價（頸線／右杯緣／壓力線），型態驗證用（pattern_check.py）
 
 
 def _blank(n):
@@ -39,6 +40,7 @@ def _blank(n):
 def double_bottom(o, h, l, c, v, sw):
     n = len(c)
     entry, stop, target, ex = _blank(n)
+    piv = np.full(n, NAN)
     sl_idx = np.flatnonzero(sw["sl5"])
     for t in range(60, n):
         # 第 t 天能確認的擺動低點：i <= t-5，且在近 130 根內
@@ -73,18 +75,20 @@ def double_bottom(o, h, l, c, v, sw):
                 break
         if found:
             neck, ext, height = found
+            piv[t] = neck
             entry[t] = True
             stop[t] = ext * 0.99
             target[t] = neck + height
     return Plan("wbottom", "W底突破頸線",
                 "兩個底相距 10～60 日、高低差 4% 內、中間反彈 ≥10%，收盤站上頸線（兩底間最高價）當天確認，隔天開盤買",
                 "停損：跌破較低的那個底再 1%；停利：頸線＋型態高度（等幅目標）；最長持有 60 日",
-                entry, stop, target, ex, 60)
+                entry, stop, target, ex, 60, pivot=piv)
 
 
 def cup_handle(o, h, l, c, v, sw):
     n = len(c)
     entry, stop, target, ex = _blank(n)
+    piv = np.full(n, NAN)
     sh_idx = np.flatnonzero(sw["sh5"])
     for t in range(60, n):
         nn = t + 1
@@ -119,13 +123,14 @@ def cup_handle(o, h, l, c, v, sw):
             # App 回傳第一個符合的杯子；這裡只取「今天第一次收盤突破右杯緣」
             if c[t] > hr and c[t - 1] <= hr:
                 entry[t] = True
+                piv[t] = hr
                 stop[t] = hl * 0.99
                 target[t] = hr + (hr - lb)
             break
     return Plan("cup", "杯柄突破",
                 "O'Neil 杯柄：杯深 12～50%、杯長 30～130 日、柄部 5～25 日回檔 2～12%，收盤第一次站上右杯緣當天確認，隔天開盤買",
                 "停損：跌破柄部最低點再 1%；停利：突破價＋杯深（等幅目標）；最長持有 60 日",
-                entry, stop, target, ex, 60)
+                entry, stop, target, ex, 60, pivot=piv)
 
 
 def _fit(xs, ys):
@@ -139,6 +144,7 @@ def _fit(xs, ys):
 def triangle(o, h, l, c, v, sw):
     n = len(c)
     entry, stop, target, ex = _blank(n)
+    piv = np.full(n, NAN)
     sh_idx = np.flatnonzero(sw["sh3"]); sl_idx = np.flatnonzero(sw["sl3"])
     for t in range(70, n):
         nn = t + 1
@@ -175,13 +181,14 @@ def triangle(o, h, l, c, v, sw):
             hgt = h[hs].max() - l[ls].min()
             if c[t] > u1 and c[t - 1] <= su * (t - 1) + bu:
                 entry[t] = True
+                piv[t] = u1
                 stop[t] = l1 * 0.99
                 target[t] = u1 + hgt
             break
     return Plan("triangle", "三角收斂向上突破",
                 "近 45～60 日上升／對稱／下降三角（App 型態雷達定義），收盤第一次站上壓力線當天確認，隔天開盤買",
                 "停損：跌破支撐線再 1%；停利：突破點＋型態高度；最長持有 60 日",
-                entry, stop, target, ex, 60)
+                entry, stop, target, ex, 60, pivot=piv)
 
 
 def fibonacci(o, h, l, c, v, sw):
