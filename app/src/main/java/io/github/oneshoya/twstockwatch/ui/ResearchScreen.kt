@@ -89,7 +89,7 @@ fun ResearchScreen(repo: StockRepository, stock: StockInfo?, stocks: List<StockI
 @Composable
 private fun ToolList(stock: StockInfo?, onPick: (ResearchTool) -> Unit) {
     val ctx = LocalContext.current
-    if (!Ai.isConfigured(ctx)) Text("⚠️ 還沒設定 AI 金鑰，除了「策略回測」的本機計算以外都需要金鑰。到「設定 → ① AI 設定」貼上 Gemini 金鑰（免費）。",
+    if (!Ai.isConfigured(ctx)) Text("⚠️ 還沒設定 AI 金鑰，除了「策略回測」的本機計算以外都需要金鑰。到「設定 → ① AI 設定」貼上 Gemini 金鑰（免費）。沒有金鑰也可以用「複製提示詞」貼到 Muse 問。",
         color = MaterialTheme.colorScheme.error)
     Text(
         if (stock == null) "針對你的持股與自選股。" else "App 會自動把報價、K 線、指標、籌碼、財報整理好交給 AI，數字由程式計算，AI 只負責解讀。",
@@ -176,7 +176,9 @@ private fun ToolRun(repo: StockRepository, stock: StockInfo?, stocks: List<Stock
     }
 
     val canAi = tool != ResearchTool.BACKTEST || bt != null
-    if (canAi) Button(enabled = busy == null && Ai.isConfigured(ctx), modifier = Modifier.fillMaxWidth(), onClick = {
+    // 今天已用同樣內容分析過：上面的結果就是今天的，要重跑得明確按「重新分析」
+    val doneToday = result != null && Research.doneToday(ctx, tool, code, input)
+    val start = {
         error = null
         if (tool == ResearchTool.IDEA) Prefs.setStr(ctx, "idea_cond", input)
         job = scope.launch {
@@ -184,12 +186,32 @@ private fun ToolRun(repo: StockRepository, stock: StockInfo?, stocks: List<Stock
                 busy = "整理資料…"
                 val data = collect(repo, stock, stocks, tool, bt, ctx)
                 busy = "AI 分析中…"
-                val text = Research.run(ctx, tool, code, data, input)
-                result = java.time.LocalDateTime.now().withNano(0).toString().replace('T', ' ') to text
+                Research.run(ctx, tool, code, data, input)
+                result = Research.last(ctx, tool, code)
             } catch (e: Exception) { error = e.message ?: e.javaClass.simpleName }
             busy = null
         }
-    }) { Text(if (tool == ResearchTool.BACKTEST) "請 AI 檢查回測偏誤" else "開始分析") }
+    }
+    if (canAi && doneToday) {
+        Text("今天已經用同樣內容分析過，下面是今天的結果（不另用額度）。", style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(enabled = busy == null && Ai.isConfigured(ctx), modifier = Modifier.fillMaxWidth(), onClick = { start() }) {
+            Text("重新分析（會再用一次額度）")
+        }
+    } else if (canAi) Button(enabled = busy == null && Ai.isConfigured(ctx), modifier = Modifier.fillMaxWidth(), onClick = { start() }) {
+        Text(if (tool == ResearchTool.BACKTEST) "請 AI 檢查回測偏誤" else "開始分析")
+    }
+    if (canAi) OutlinedButton(enabled = busy == null, modifier = Modifier.fillMaxWidth(), onClick = {
+        error = null
+        if (tool == ResearchTool.IDEA) Prefs.setStr(ctx, "idea_cond", input)
+        job = scope.launch {
+            try {
+                busy = "整理資料…"
+                val data = collect(repo, stock, stocks, tool, bt, ctx)
+                copyPromptToClipboard(ctx, Research.copyPrompt(ctx, tool, data, input))
+            } catch (e: Exception) { error = e.message ?: e.javaClass.simpleName }
+            busy = null
+        }
+    }) { Text("複製提示詞（貼到 Muse，不用 App 額度）") }
 
     busy?.let {
         Row { Text("$it（$elapsed 秒）", Modifier.weight(1f)); OutlinedButton(onClick = { job?.cancel(); busy = null }) { Text("取消") } }

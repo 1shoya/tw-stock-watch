@@ -308,16 +308,32 @@ object Research {
     fun last(ctx: Context, tool: ResearchTool, code: String?): Pair<String, String>? =
         JsonStore(ctx, "research").obj(key(tool, code))?.let { it.optString("time") to it.optString("text") }
 
+    private fun now() = LocalDateTime.now(TAIPEI).withNano(0).toString().replace('T', ' ')
+
+    private fun prompt(ctx: Context, tool: ResearchTool, data: String, userInput: String) = buildString {
+        appendLine(task(tool, ctx))
+        appendLine()
+        appendLine("【資料】（截至 ${now()}）")
+        appendLine(data)
+        if (userInput.isNotBlank()) { appendLine(); appendLine("【我補充的內容】"); appendLine(userInput) }
+    }
+
+    /** 給外部 AI（例如 Muse）用的完整提示詞：共用規則＋任務＋資料，複製貼上即可，不用 App 的額度 */
+    fun copyPrompt(ctx: Context, tool: ResearchTool, data: String, userInput: String): String =
+        "【共用規則】\n" + system(ctx) + "\n\n" + prompt(ctx, tool, data, userInput) +
+            (if (tool.web) "\n（這項需要上網查證，請附來源。）" else "")
+
+    /** 今天（台北時間）已用同樣的補充內容分析過；是的話就直接看上次結果，不必再花額度 */
+    fun doneToday(ctx: Context, tool: ResearchTool, code: String?, userInput: String): Boolean {
+        if (tool == ResearchTool.BACKTEST) return false
+        val o = JsonStore(ctx, "research").obj(key(tool, code)) ?: return false
+        return o.optString("time").startsWith(LocalDate.now(TAIPEI).toString()) &&
+            (!o.has("in") || o.optInt("in") == userInput.trim().hashCode())
+    }
+
     suspend fun run(ctx: Context, tool: ResearchTool, code: String?, data: String, userInput: String): String {
-        val prompt = buildString {
-            appendLine(task(tool, ctx))
-            appendLine()
-            appendLine("【資料】（截至 ${LocalDateTime.now(TAIPEI).withNano(0).toString().replace('T', ' ')}）")
-            appendLine(data)
-            if (userInput.isNotBlank()) { appendLine(); appendLine("【我補充的內容】"); appendLine(userInput) }
-        }
-        val text = Ai.ask(ctx, system(ctx), prompt, webSearch = tool.web)
-        JsonStore(ctx, "research").put(key(tool, code), JSONObject().put("time", LocalDateTime.now(TAIPEI).withNano(0).toString().replace('T', ' ')).put("text", text))
+        val text = Ai.ask(ctx, system(ctx), prompt(ctx, tool, data, userInput), webSearch = tool.web)
+        JsonStore(ctx, "research").put(key(tool, code), JSONObject().put("time", now()).put("text", text).put("in", userInput.trim().hashCode()))
         return text
     }
 }
