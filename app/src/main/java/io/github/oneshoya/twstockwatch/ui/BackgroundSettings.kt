@@ -33,6 +33,7 @@ import io.github.oneshoya.twstockwatch.data.BuyScan
 import io.github.oneshoya.twstockwatch.data.HORIZONS
 import io.github.oneshoya.twstockwatch.data.Notifier
 import io.github.oneshoya.twstockwatch.data.Prefs
+import io.github.oneshoya.twstockwatch.data.PreMarket
 import io.github.oneshoya.twstockwatch.data.StockRepository
 import io.github.oneshoya.twstockwatch.data.TAIPEI
 import kotlinx.coroutines.launch
@@ -71,6 +72,7 @@ fun BackgroundSettings(simple: Boolean) {
         ChoiceRow("情報更新頻率（深夜與週末自動放慢到約 90 分鐘）", "news_freq", 30, listOf(15 to "15 分", 30 to "30 分", 60 to "60 分"))
         ToggleRow("情報推播", "自選股相關與全市場「高」重要度", "notify_news", true)
         ToggleRow("每天早上自動產生 AI 簡報並推播", null, "auto_brief", true)
+        ToggleRow("盤前四步推播", "平日 08:46 整理美股、VIX、試撮漲跌家數、台指期夜盤", "premarket_on", true) { PreMarket.arm(ctx) }
         ToggleRow("型態雷達通知", "每天收盤後檢查自選與持股：型態突破／跌破、帶量突破、量縮拉回", "radar_notify", true)
         OutlinedButton(onClick = {
             runCatching { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }

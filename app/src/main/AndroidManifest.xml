@@ -24,5 +24,8 @@
         <receiver
             android:name=".data.PriceAlarmReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".data.PreMarketAlarmReceiver"
+            android:exported="false" />
     </application>
 </manifest>
