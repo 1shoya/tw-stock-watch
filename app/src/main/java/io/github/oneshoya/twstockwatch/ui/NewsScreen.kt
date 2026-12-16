@@ -155,6 +155,7 @@ fun NewsScreen(
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             item {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PreMarketCard(repo)
                     Button(onClick = onOpenBrief, modifier = Modifier.fillMaxWidth()) { Text("📰 看今日 AI 簡報") }
                     if (market.isNotEmpty()) {
                         Text(

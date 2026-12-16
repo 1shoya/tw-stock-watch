@@ -26,6 +26,7 @@ import kotlin.math.abs
 /** 背景排程：每 15 分鐘一次的一般工作，加上盤中約每 5 分鐘一次的查價 */
 object Background {
     fun schedule(ctx: Context) {
+        PreMarket.arm(ctx)
         if (!Prefs.bool(ctx, "bg_on", true)) {
             WorkManager.getInstance(ctx).cancelUniqueWork("tick")
             return
@@ -99,6 +100,7 @@ class TickWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val ctx = applicationContext
         val repo = StockRepository(ctx)
         Background.armPriceAlarm(ctx)
+        if (PreMarket.dueNow(ctx)) runCatching { PreMarket.runAndNotify(ctx, repo) }
         runCatching { Tick.news(ctx, repo) }
         runCatching { Tick.brief(ctx, repo) }
         runCatching { Tick.dca(ctx, repo) }
