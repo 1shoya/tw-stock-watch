@@ -55,6 +55,16 @@ import io.github.oneshoya.twstockwatch.data.isEtf
 import io.github.oneshoya.twstockwatch.data.isMarketOpen
 import io.github.oneshoya.twstockwatch.data.score
 import io.github.oneshoya.twstockwatch.data.temperature
+import io.github.oneshoya.twstockwatch.data.Mtf
+import io.github.oneshoya.twstockwatch.data.MtfData
+import io.github.oneshoya.twstockwatch.data.TAIPEI
+import io.github.oneshoya.twstockwatch.data.Tf
+import io.github.oneshoya.twstockwatch.data.TfSignal
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -114,6 +124,32 @@ fun DetailScreen(
         }
         loading = false
     }
+    // 多時區均線燈號：月 K 先抓 Yahoo、失敗改用 FinMind 日 K 換算，5 分／60 分盤中每 2 分鐘更新
+    var months by remember { mutableStateOf<List<Pair<LocalDate, Double>>>(emptyList()) }
+    var intra by remember { mutableStateOf<Map<Tf, TfSignal>>(emptyMap()) }
+    var mtfRefresh by remember { mutableIntStateOf(0) }
+    var mtfLoading by remember { mutableStateOf(true) }
+    var mtfUpdated by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(stock) {
+        months = runCatching { MtfData.monthly(stock) }.getOrNull()?.takeIf { it.size >= 21 }
+            ?: runCatching { repo.monthlyCloses(stock.code, 6) }.getOrDefault(emptyList())
+    }
+    LaunchedEffect(stock, mtfRefresh) {
+        while (true) {
+            mtfLoading = true
+            val m = HashMap<Tf, TfSignal>()
+            for (tf in listOf(Tf.M5, Tf.H1)) {
+                m[tf] = try { Mtf.evaluate(tf, MtfData.intraday(stock, tf)) } catch (e: Exception) {
+                    Mtf.failed(tf, "載入失敗：" + (e.message ?: e.javaClass.simpleName).take(60))
+                }
+            }
+            intra = m
+            mtfUpdated = ZonedDateTime.now(TAIPEI).format(DateTimeFormatter.ofPattern("HH:mm"))
+            mtfLoading = false
+            if (!isMarketOpen()) break
+            delay(120_000)
+        }
+    }
     LaunchedEffect(stock) {
         try { chips = repo.chips(stock.code) } catch (e: Exception) { chipsError = e.message ?: "籌碼載入失敗" }
     }
@@ -138,6 +174,23 @@ fun DetailScreen(
         if (allCandles.size < 30) null else Patterns.analyze(stock, null, allCandles, rsCache?.second?.get(stock.code)?.rs)
     }
     val overlays = if (showLines) radar?.patterns?.flatMap { it.lines } ?: emptyList() else emptyList()
+    val livePrice = quote?.takeIf { !it.lastIsBid }?.last
+    val mtfSignals = remember(allCandles, months, intra, livePrice, loading) {
+        val now = ZonedDateTime.now(TAIPEI)
+        val weekday = now.dayOfWeek != DayOfWeek.SATURDAY && now.dayOfWeek != DayOfWeek.SUNDAY
+        // 平日開盤後才把即時價當成今天這根；假日或開盤前用 FinMind 的最後一根
+        val daily = if (weekday && !now.toLocalTime().isBefore(LocalTime.of(9, 0))) Mtf.withLive(allCandles, now.toLocalDate(), livePrice) else allCandles
+        val dSig = if (daily.isEmpty()) Mtf.failed(Tf.D, if (loading) "載入中…" else "沒有日 K") else Mtf.evaluate(Tf.D, Mtf.daily(daily))
+        val wSig = if (daily.isEmpty()) Mtf.failed(Tf.W, if (loading) "載入中…" else "沒有日 K") else Mtf.evaluate(Tf.W, Mtf.weekly(daily))
+        val mSig = if (months.isEmpty()) Mtf.failed(Tf.M, "載入中或沒有月 K") else
+            Mtf.evaluate(Tf.M, Mtf.monthly(months, daily.lastOrNull()?.let { it.date to it.close }))
+        listOf(
+            intra[Tf.M5] ?: Mtf.failed(Tf.M5, "載入中…"),
+            intra[Tf.H1] ?: Mtf.failed(Tf.H1, "載入中…"),
+            dSig, wSig, mSig,
+        )
+    }
+    val mtfSummary = remember(mtfSignals) { Mtf.summarize(mtfSignals) }
     val snapshot = StockSnapshot(stock, quote, allCandles, sc, chips, fund, temp, holding, news.map { News.line(it) })
 
     Scaffold(
@@ -162,6 +215,7 @@ fun DetailScreen(
         ) {
             QuoteHeader(stock, quote)
             temp?.let { TemperatureCard(it, simple) }
+            MtfCard(mtfSignals, mtfSummary, mtfUpdated, mtfLoading, simple) { mtfRefresh++ }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RANGES.forEachIndexed { i, r ->
